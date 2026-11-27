@@ -1,0 +1,134 @@
+# GrowLoop developer commands. Run `make help`. Requires: JDK 21, Docker, Node 24 (nvm use) and pnpm via corepack.
+SHELL := /bin/bash
+.DEFAULT_GOAL := help
+
+-include .env
+
+JAVA_HOME := $(shell infra/scripts/java-home.sh)
+export JAVA_HOME
+MVN := ./mvnw -B -ntp
+VERSION := 0.1.0-SNAPSHOT
+COMPOSE := docker compose --env-file .env -f infra/docker/docker-compose.yml
+POSTGRES_PORT ?= 5432
+REDIS_PORT ?= 6379
+KAFKA_BOOTSTRAP_SERVERS ?= localhost:9092
+
+.PHONY: help setup env check-node install \
+        infra-up infra-down infra-reset infra-ps infra-logs infra-verify \
+        build build-backend build-frontend build-service test test-unit test-integration test-frontend \
+        contracts-validate lint e2e ci \
+        run-gateway run-identity run-business run-customer run-purchase run-loyalty run-rewards \
+        dev-business-portal dev-customer-portal dev-portals clean
+
+help: ## List commands
+	@grep -hE '^[a-zA-Z0-9_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  \033[36m%-22s\033[0m %s\n", $$1, $$2}'
+
+# ---------- setup ----------
+setup: env install ## First-time setup: create .env and install frontend/contract dependencies
+
+env: ## Create .env from .env.example with random local credentials (never overwrites)
+	@infra/scripts/init-env.sh
+
+check-node:
+	@node -v | grep -qE '^v24\.' || { echo "Node 24 required (run: nvm use). Found $$(node -v)"; exit 1; }
+
+install: check-node ## Install pnpm workspace dependencies (frontend + contracts)
+	pnpm install --frozen-lockfile
+
+# ---------- infrastructure ----------
+infra-up: ## Start PostgreSQL, Kafka and Redis and wait until healthy
+	$(COMPOSE) up -d --wait
+
+infra-down: ## Stop infrastructure (data volumes kept)
+	$(COMPOSE) down
+
+infra-reset: ## Stop infrastructure AND delete its data volumes (re-runs database initialisation)
+	$(COMPOSE) down -v
+
+infra-ps: ## Show infrastructure status
+	$(COMPOSE) ps
+
+infra-logs: ## Follow infrastructure logs
+	$(COMPOSE) logs -f
+
+infra-verify: ## Verify health, per-service database ownership/isolation, Kafka and Redis auth
+	infra/scripts/verify-infra.sh
+
+# ---------- build & test ----------
+build: build-backend build-frontend ## Build everything
+
+build-backend: ## Compile and package all backend modules (no tests)
+	$(MVN) package -DskipTests
+
+build-service: ## Build one backend service: make build-service SERVICE=identity-service
+	@test -n "$(SERVICE)" || { echo "usage: make build-service SERVICE=<module>"; exit 1; }
+	$(MVN) -pl services/$(SERVICE) -am package -DskipTests
+
+build-frontend: check-node ## Build both portals
+	pnpm build
+
+test: test-unit test-integration test-frontend ## All backend and frontend tests
+
+test-unit: ## Backend unit tests (no Docker needed)
+	$(MVN) test
+
+test-integration: ## Backend integration tests (Testcontainers; Docker required)
+	$(MVN) verify -DskipUTs=true
+
+test-frontend: check-node ## Frontend unit/component tests (Vitest)
+	pnpm test
+
+contracts-validate: check-node ## Validate shared JSON Schemas, examples and OpenAPI documents
+	pnpm contracts:validate
+
+lint: check-node ## Frontend lint + typecheck
+	pnpm lint && pnpm typecheck
+
+e2e: check-node ## Playwright smoke tests (first run: pnpm --filter @growloop/business-portal exec playwright install chromium)
+	pnpm -r --filter "./frontend/*" e2e
+
+ci: contracts-validate lint test-frontend build-frontend ## Local equivalent of CI (backend unit + integration included)
+	$(MVN) verify
+
+# ---------- run backend services (each process gets ONLY its own credentials) ----------
+# $(1)=module  $(2)=environment for that service only. `env -i` starts from an empty environment.
+define run_service
+	$(MVN) -q -pl services/$(1) -am package -DskipTests
+	env -i PATH="$$PATH" HOME="$$HOME" JAVA_HOME="$(JAVA_HOME)" $(2) "$(JAVA_HOME)/bin/java" -jar services/$(1)/target/$(1)-$(VERSION).jar
+endef
+
+run-gateway: ## Run api-gateway on :8080
+	$(call run_service,api-gateway,REDIS_HOST=localhost REDIS_PORT=$(REDIS_PORT) REDIS_PASSWORD='$(REDIS_PASSWORD)')
+
+run-identity: ## Run identity-service on :8081
+	$(call run_service,identity-service,DATABASE_URL=jdbc:postgresql://localhost:$(POSTGRES_PORT)/identity_db DATABASE_USERNAME=identity_svc DATABASE_PASSWORD='$(IDENTITY_DB_PASSWORD)' REDIS_HOST=localhost REDIS_PORT=$(REDIS_PORT) REDIS_PASSWORD='$(REDIS_PASSWORD)')
+
+run-business: ## Run business-service on :8082
+	$(call run_service,business-service,DATABASE_URL=jdbc:postgresql://localhost:$(POSTGRES_PORT)/business_db DATABASE_USERNAME=business_svc DATABASE_PASSWORD='$(BUSINESS_DB_PASSWORD)')
+
+run-customer: ## Run customer-service on :8083
+	$(call run_service,customer-service,DATABASE_URL=jdbc:postgresql://localhost:$(POSTGRES_PORT)/customer_db DATABASE_USERNAME=customer_svc DATABASE_PASSWORD='$(CUSTOMER_DB_PASSWORD)' KAFKA_BOOTSTRAP_SERVERS=$(KAFKA_BOOTSTRAP_SERVERS))
+
+run-purchase: ## Run purchase-service on :8084
+	$(call run_service,purchase-service,DATABASE_URL=jdbc:postgresql://localhost:$(POSTGRES_PORT)/purchase_db DATABASE_USERNAME=purchase_svc DATABASE_PASSWORD='$(PURCHASE_DB_PASSWORD)' KAFKA_BOOTSTRAP_SERVERS=$(KAFKA_BOOTSTRAP_SERVERS))
+
+run-loyalty: ## Run loyalty-service on :8085
+	$(call run_service,loyalty-service,DATABASE_URL=jdbc:postgresql://localhost:$(POSTGRES_PORT)/loyalty_db DATABASE_USERNAME=loyalty_svc DATABASE_PASSWORD='$(LOYALTY_DB_PASSWORD)' KAFKA_BOOTSTRAP_SERVERS=$(KAFKA_BOOTSTRAP_SERVERS))
+
+run-rewards: ## Run rewards-service on :8086
+	$(call run_service,rewards-service,DATABASE_URL=jdbc:postgresql://localhost:$(POSTGRES_PORT)/rewards_db DATABASE_USERNAME=rewards_svc DATABASE_PASSWORD='$(REWARDS_DB_PASSWORD)' KAFKA_BOOTSTRAP_SERVERS=$(KAFKA_BOOTSTRAP_SERVERS))
+
+# ---------- frontend ----------
+dev-business-portal: check-node ## Business Portal dev server on :5173
+	pnpm dev:business
+
+dev-customer-portal: check-node ## Customer Portal dev server on :5174
+	pnpm dev:customer
+
+dev-portals: check-node ## Both portals in parallel
+	pnpm dev:portals
+
+clean: ## Remove backend and frontend build outputs
+	$(MVN) -q clean
+	rm -rf frontend/business-portal/dist frontend/customer-portal/dist
+	rm -rf frontend/business-portal/src/lib/api/generated frontend/customer-portal/src/lib/api/generated

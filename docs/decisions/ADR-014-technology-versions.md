@@ -54,6 +54,26 @@ React with TypeScript (strict mode) and Vite, plus:
 
 Exact versions are pinned in Phase 1 using a Node.js LTS release. The choice between npm and pnpm workspaces is made in Phase 1 and recorded there.
 
+## Final pins (Phase 1, 2026-11-28)
+
+The following was verified from official sources and recorded before pinning (OI-7):
+
+| Component | Pinned | Evidence |
+|---|---|---|
+| Java | 21 | Boot 4.1.3 system requirements: "requires at least Java 17 and is compatible with versions up to and including Java 27" |
+| Spring Boot | 4.1.3 | Maven Central (latest 4.1.x). spring.io generations API: 4.1.x open-source support ends 2027-07-31, commercial support ends 2028-07-31 |
+| Spring Cloud | 2025.1.5 (Gateway 5.0.5) | spring.io compatibility table "2025.1.x … 4.0.x, 4.1.x (Starting with 2025.1.2)"; generations API: open-source support ends 2027-07-31 |
+| Managed by Boot | Spring Framework 7.0.11, Spring Security 7.1.3, Hibernate 7.4.15, Flyway 12.4.0, PostgreSQL JDBC 42.7.14, Kafka clients 4.2.2, Spring Kafka 4.1.3, Jackson 3.1.8, Testcontainers 2.0.5 | `spring-boot-dependencies-4.1.3.pom` |
+| springdoc-openapi | 3.2.0 | release notes: "Spring Boot 4.1.x line" |
+| Maven | 3.9.11 (wrapper) | Boot requires Maven ≥ 3.6.3 |
+| Images | postgres:18.7-alpine, apache/kafka:4.2.2 (matches the managed Kafka client), redis:8.12.0-alpine | Docker Hub |
+| Node.js | 24.22.3 LTS (`.nvmrc`) | Node 20 reached end-of-life on 2026-04-30 and is rejected by React Router 8, MSW 3, Vitest 5 and jsdom 31. Node 24 is supported until 2028-04-30. |
+| pnpm | 12.23.0 | OI-6 |
+| TypeScript | **5.9.3** | openapi-typescript 7.13.0 (the latest release) declares `typescript ^5.x`, and typescript-eslint 8.74 supports TypeScript < 6.1. TypeScript 6 or 7 would break the type generator, so 5.9.x is the newest version satisfying every peer. |
+| Frontend libraries | React 19.3.1, Vite 8.4.0, @vitejs/plugin-react 6.3.0, Tailwind 4.3.5, TanStack Query 5.108.4, React Router 8.5.3, MSW 3.0.8, openapi-typescript 7.13.0, Vitest 5.1.2, Testing Library React 16.3.3, jest-dom 8.0.0, jsdom 31.0.1, Playwright 1.65.1, ESLint 10.15.0 + typescript-eslint 8.74.0 | npm. ESLint 10.15.0 rather than 10.16.0, because 10.16.0 was published the day before and pnpm's release-age guard is kept on. |
+
+ESLint was added as the frontend linter because `08` §6 requires lint and typecheck gates.
+
 ## Consequences
 
 - The whole repository uses one Boot/Cloud pair, managed in a single place.

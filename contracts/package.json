@@ -1,0 +1,13 @@
+{
+  "name": "@growloop/contracts",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "validate": "node scripts/validate-contracts.mjs && redocly lint --config redocly.yaml"
+  },
+  "devDependencies": {
+    "@redocly/cli": "2.84.0",
+    "ajv": "8.20.0",
+    "ajv-formats": "3.0.1"
+  }
+}

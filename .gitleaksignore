@@ -1,0 +1,5 @@
+# Reviewed false positives only (2026-11-28). Each entry is an exact finding fingerprint, never a whole rule or path.
+# Delivery-kit prose "| API docs | OpenAPI 3, generated/published per service |" matched the generic-api-key pattern.
+41081925b9029188ea5455c5336d76e6e2bd8ad7:GrowLoop_Claude_Delivery_Kit/PERSON_A/01_PRODUCT_SCOPE_AND_DECISIONS.md:generic-api-key:82
+41081925b9029188ea5455c5336d76e6e2bd8ad7:GrowLoop_Claude_Delivery_Kit/PERSON_B/01_PRODUCT_SCOPE_AND_DECISIONS.md:generic-api-key:82
+41081925b9029188ea5455c5336d76e6e2bd8ad7:GrowLoop_Claude_Delivery_Kit/SHARED/01_PRODUCT_SCOPE_AND_DECISIONS.md:generic-api-key:82

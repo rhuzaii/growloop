@@ -1,0 +1,8 @@
+{
+  "type": "https://growloop.example/problems/customer-link-pending",
+  "title": "Customer is being set up",
+  "status": 409,
+  "code": "CUSTOMER_LINK_PENDING",
+  "correlationId": "0b9a7f43-2c1d-4e8a-b6f5-7d3e2a1c9b08",
+  "retryable": true
+}

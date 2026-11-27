@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contracts.growloop.example/shared/problem-details.schema.json",
+  "title": "ProblemDetails",
+  "description": "GrowLoop error response: RFC 9457 (formerly RFC 7807) Problem Details plus GrowLoop extensions. Contract 04 §3. Content type application/problem+json.",
+  "type": "object",
+  "required": ["type", "title", "status", "code", "correlationId"],
+  "properties": {
+    "type": { "type": "string", "format": "uri", "description": "Problem type URI, e.g. https://growloop.example/problems/validation-error" },
+    "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+    "status": { "type": "integer", "minimum": 400, "maximum": 599 },
+    "detail": { "type": "string", "maxLength": 1000 },
+    "instance": { "type": "string", "description": "Request path that produced the problem, e.g. /api/v1/purchases" },
+    "code": { "type": "string", "pattern": "^[A-Z][A-Z0-9_]*$", "description": "Stable machine-readable GrowLoop error code (UPPER_SNAKE_CASE)." },
+    "correlationId": { "type": "string", "format": "uuid" },
+    "retryable": { "type": "boolean", "default": false, "description": "True only if repeating the same request (same Idempotency-Key) may succeed." },
+    "fieldErrors": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["field", "message"],
+        "properties": {
+          "field": { "type": "string", "minLength": 1 },
+          "message": { "type": "string", "minLength": 1 }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": true
+}

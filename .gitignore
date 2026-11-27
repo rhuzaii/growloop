@@ -1,0 +1,31 @@
+# OS / editors
+.DS_Store
+.idea/
+*.iml
+.vscode/
+*.swp
+
+# Secrets and local configuration (never commit)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+infra/secrets/
+.dev-keys/
+
+# Java / Maven
+target/
+!.mvn/wrapper/maven-wrapper.properties
+.mvn/wrapper/maven-wrapper.jar
+
+# Node / frontend
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+playwright-report/
+test-results/
+blob-report/
+.vite/
+frontend/*/src/lib/api/generated/

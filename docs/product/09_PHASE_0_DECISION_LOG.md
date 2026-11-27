@@ -77,8 +77,8 @@
 | OI-3 | Production SMS/OTP provider | Choose with notification channel review | Phase 8 (production) |
 | OI-4 | External notification channel (email, SMS or WhatsApp) | Decide at Phase 7 start | Phase 7 |
 | OI-5 | When machine-readable contracts (OpenAPI YAML, JSON Schemas, example fixtures) are written | **Resolved 2026-11-28 by the project owner: per phase.** v1 is frozen in `04`/`05`. `contracts/shared/*` (error, event envelope) is the first Phase 1 task. Each service's OpenAPI and its event schemas and examples are written at the start of the phase that implements them, before any code, and must match `04`/`05`. | Done |
-| OI-6 | npm vs pnpm workspaces | Decide in Phase 1 | Phase 1 |
-| OI-7 | Confirm Boot 4.1 OSS support dates and the Java 21 statement from official pages (not rendered on 2026-11-28) | Re-check at Phase 1 start (ADR-014) | Phase 1 |
+| OI-6 | npm vs pnpm workspaces | **Resolved 2026-11-28 (Phase 1): pnpm 12.23.0 workspaces** (`contracts`, `frontend/*`), pinned via `packageManager` and corepack. Strict lockfile, no phantom dependencies, cached CI installs, `--filter` per portal. No compatibility issue found. pnpm's minimum-release-age supply-chain guard stays fully enabled (no exclusions). ADR-014. | Done |
+| OI-7 | Confirm Boot 4.1 OSS support dates and Java 21 support from official sources | **Resolved 2026-11-28 (Phase 1).** spring.io generations API: Boot 4.1.x open-source support until **2027-07-31**, commercial until 2028-07-31; Spring Cloud 2025.1.x linked to Boot 4.0.x/4.1.x, open-source support until 2027-07-31. Boot 4.1.3 system requirements: Java 17 up to and including Java 27, so Java 21 is supported. Pinned **Boot 4.1.3 + Cloud 2025.1.5**. ADR-014. | Done |
 
 ## Approval
 

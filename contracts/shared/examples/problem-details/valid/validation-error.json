@@ -1,0 +1,11 @@
+{
+  "type": "https://growloop.example/problems/validation-error",
+  "title": "Validation failed",
+  "status": 400,
+  "detail": "One or more fields are invalid.",
+  "instance": "/api/v1/purchases",
+  "code": "VALIDATION_ERROR",
+  "correlationId": "3f6c2a5e-8f4b-4d0e-9a51-2b7c1e9d4a10",
+  "retryable": false,
+  "fieldErrors": [{ "field": "amount", "message": "must be greater than zero" }]
+}

@@ -1,0 +1,13 @@
+{
+  "eventId": "7e2a1b3c-5d4e-4f6a-8b9c-0d1e2f3a4b5c",
+  "eventType": "CustomerErasureRequested",
+  "eventVersion": 1,
+  "occurredAt": "2026-11-23T12:00:00Z",
+  "producer": "customer-service",
+  "aggregateType": "ErasureRequest",
+  "aggregateId": "2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e",
+  "businessId": null,
+  "correlationId": "3f6c2a5e-8f4b-4d0e-9a51-2b7c1e9d4a10",
+  "causationId": null,
+  "payload": {}
+}

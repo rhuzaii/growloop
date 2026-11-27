@@ -1,0 +1,100 @@
+# GrowLoop
+
+Café-focused customer loyalty and engagement platform (B2B2C). Its parts:
+- a **Business Portal** for owners, managers and staff;
+- a mobile-first, QR-accessible **Customer Portal**;
+- seven independently deployable **Spring Boot microservices**, each owning its own database.
+
+> **Status: Phase 1 (repository and infrastructure foundation).** No business functionality is implemented yet.
+> Product truth: [`docs/product/00_ORIGINAL_GROWLOOP_PRD.md`](docs/product/00_ORIGINAL_GROWLOOP_PRD.md).
+> Approved architecture: [`docs/decisions/`](docs/decisions/README.md) (ADR-001…014) and the frozen v1 contracts in
+> [`docs/product/04_API_CONTRACTS.md`](docs/product/04_API_CONTRACTS.md) / [`05_EVENT_CONTRACTS.md`](docs/product/05_EVENT_CONTRACTS.md).
+> Working rules for Claude: [`CLAUDE.md`](CLAUDE.md).
+
+## Repository layout
+
+| Path | What | Owner |
+|---|---|---|
+| `pom.xml`, `mvnw` | Maven parent: Spring Boot 4.1.3 + Spring Cloud 2025.1.5, Maven Enforcer (bans service-to-service dependencies) | A (B reviews) |
+| `platform/platform-common` | Technical helpers only: correlation ID filter, Problem Details handler. **No domain code.** | A (B reviews) |
+| `services/api-gateway` | Edge routing, CORS, rate limits, JWT validation (WebFlux) · :8080 | A |
+| `services/identity-service` | Credentials, role grants, tokens, customer OTP · :8081 · `identity_db` | A |
+| `services/business-service` | Business profile, join slug, staff directory, registration workflow · :8082 · `business_db` | A |
+| `services/customer-service` | Customer profile and memberships · :8083 · `customer_db` | B |
+| `services/purchase-service` | Purchases and cancellations · :8084 · `purchase_db` | B |
+| `services/loyalty-service` | Programs, ledger, balances, holds · :8085 · `loyalty_db` | B |
+| `services/rewards-service` | Rewards, redemptions, codes · :8086 · `rewards_db` | B |
+| `frontend/business-portal` | React portal for businesses · :5173 | A |
+| `frontend/customer-portal` | Mobile-first React portal for customers · :5174 | B |
+| `contracts/` | Shared JSON Schemas, common OpenAPI components, validation tooling; per-service contracts added per phase | Joint |
+| `infra/docker`, `infra/scripts` | Docker Compose (PostgreSQL, Kafka KRaft, Redis) and helper scripts | A (B reviews) |
+| `docs/` | Product docs, ADRs, runbooks, phase handoffs | Joint |
+| `.github/workflows/ci.yml` | CI: backend, contracts, frontend, infrastructure, secret scan | A (B reviews) |
+
+Every service is a separate Spring Boot application with its own database, credentials and Flyway migrations. Services share no entities and never read another service's database. The PostgreSQL roles physically cannot connect to another service's database.
+
+## Prerequisites
+
+| Tool | Version | Notes |
+|---|---|---|
+| JDK | **21** | `make` finds it automatically (`infra/scripts/java-home.sh`); otherwise set `JAVA_HOME` |
+| Docker | Docker Desktop / Engine with Compose v2 | Needed for local infrastructure and integration tests (Testcontainers) |
+| Node.js | **24 LTS** (`.nvmrc`) | `nvm install && nvm use` |
+| pnpm | 12.23.0 (pinned in `package.json`) | `corepack enable` |
+| Maven | none needed | the wrapper `./mvnw` downloads Maven 3.9.11 |
+
+## First-time setup
+
+```bash
+nvm use                      # Node 24
+corepack enable              # provides the pinned pnpm
+make setup                   # creates .env with random local credentials, installs JS dependencies
+make infra-up                # PostgreSQL + Kafka + Redis, waits until healthy
+make infra-verify            # health + per-service database ownership/isolation + Kafka + Redis auth
+make build                   # all backend modules and both portals
+```
+
+> **Port conflicts:** if PostgreSQL or Redis already runs on your machine, change `POSTGRES_PORT` / `REDIS_PORT` /
+> `KAFKA_PORT` in your local `.env` (for example 15432 / 16379), then run `make infra-up` again. The `make run-*`
+> targets follow these values automatically.
+
+## Everyday commands
+
+```bash
+make help                    # all commands
+make run-identity            # run one service (also: run-gateway, run-business, run-customer, run-purchase, run-loyalty, run-rewards)
+curl -s localhost:8081/actuator/health/readiness
+make dev-business-portal     # http://localhost:5173
+make dev-customer-portal     # http://localhost:5174   (make dev-portals runs both)
+make test-unit               # backend unit tests (no Docker)
+make test-integration        # backend integration tests (Testcontainers)
+make test-frontend           # Vitest
+make lint                    # ESLint + TypeScript
+make contracts-validate      # JSON Schemas, examples and OpenAPI lint
+make e2e                     # Playwright smoke tests
+make ci                      # everything CI runs, locally
+make infra-down              # stop infrastructure (keeps data); make infra-reset also deletes the data volumes
+```
+
+`make run-<service>` starts the service with **only its own** database and infrastructure credentials. Each service's README lists its variables.
+
+## Environment and secrets
+
+- `.env.example` lists every variable with placeholders. `make env` writes a git-ignored `.env` (mode 600) with random local values and never overwrites an existing file.
+- Never commit `.env`, keys or tokens. CI scans the full git history with gitleaks. `.gitleaksignore` holds only reviewed, fingerprint-exact false positives.
+- Frontend env files (`frontend/*/.env.example`) contain no secrets. Browsers call only the Gateway (`VITE_API_BASE_URL`).
+
+## Continuous integration
+
+`.github/workflows/ci.yml` runs on every push to `main` and on every pull request:
+
+| Job | What it runs |
+|---|---|
+| Backend | `./mvnw verify`: enforcer rules, unit tests, Testcontainers integration tests for all seven services |
+| Contracts and portals | contract validation, lint, typecheck, tests, build, and a check that no mock code is in production bundles |
+| Infrastructure | Compose up, then `verify-infra.sh` (database ownership and isolation, Kafka, Redis auth) |
+| Secrets | gitleaks over the full history |
+
+## Working in phases
+
+Development follows [`docs/product/07_PHASED_EXECUTION_PLAN.md`](docs/product/07_PHASED_EXECUTION_PLAN.md). Each phase ends with a handoff in [`docs/handoffs/`](docs/handoffs/) and waits for approval before the next one starts. More detail: [`docs/runbooks/local-development.md`](docs/runbooks/local-development.md).

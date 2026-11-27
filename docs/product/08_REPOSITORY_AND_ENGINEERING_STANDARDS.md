@@ -6,7 +6,9 @@
 growloop/
 ├── CLAUDE.md
 ├── README.md
+├── Makefile                        # [Phase 1] developer commands (make help)
 ├── pom.xml                         # Maven parent, if using multi-module Maven
+├── platform/platform-common/       # [Phase 1] technical helpers only (correlation ID, Problem Details)
 ├── services/
 │   ├── api-gateway/
 │   ├── identity-service/

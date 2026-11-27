@@ -1,0 +1,23 @@
+@import "tailwindcss";
+
+/* GrowLoop design tokens (one styling system: Tailwind, 01 §5). Same values in both portals. */
+@theme {
+  --color-brand-50: #effaf3;
+  --color-brand-100: #d8f2e1;
+  --color-brand-500: #2f9e5b;
+  --color-brand-600: #237f48;
+  --color-brand-700: #1d653b;
+  --color-ink: #1f2933;
+  --color-muted: #616e7c;
+  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+}
+
+:root {
+  color: var(--color-ink);
+  background: #ffffff;
+}
+
+:focus-visible {
+  outline: 3px solid var(--color-brand-500);
+  outline-offset: 2px;
+}
