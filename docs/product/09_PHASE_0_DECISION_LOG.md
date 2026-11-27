@@ -1,0 +1,86 @@
+# Phase 0 — Shared Decision Log
+
+> **Status:** Phase 0 decisions approved by the project owner on 2026-11-28. One developer delivers Person A and Person B (ADR-001), so "owner" below is the workstream that implements the decision. The original blank log is in commit `4108192`.
+
+## 1. Original decisions D-01 … D-15
+
+| ID | Decision required | Proposed default (original) | Final decision / owner / date |
+|---|---|---|---|
+| D-01 | Java and Spring Boot exact versions | Java 21; one pinned Spring Boot 3.x | **Changed.** Java 21; **Spring Boot 4.1.x + Spring Cloud 2025.1.x (from 2025.1.2)**. Candidate pin 4.1.3 + 2025.1.5, re-verified and pinned at the start of Phase 1. ADR-014. Owner: A (root build). 2026-11-28 |
+| D-02 | Build structure | Maven multi-module monorepo; independently runnable Spring Boot apps | **Approved as proposed.** No shared domain module; `platform-common` for technical helpers only. `08`, ADR-014. Owner: A. 2026-11-28 |
+| D-03 | Business registration orchestration | Identity creates identity; Business creates business via explicit orchestration/compensation | **Changed.** Identity is a leaf. **Business coordinates** a durable registration workflow (`PENDING_IDENTITY → COMPLETED / COMPENSATING → FAILED / STUCK`) after the owner first creates a pending identity in Identity (`POST /auth/owner-registrations`). Activation is idempotent; compensation only on definitive rejection. ADR-002. Owner: A. 2026-11-28 |
+| D-04 | Customer identity and OTP boundary | Identity owns credentials/OTP; Customer owns profile and association | **Approved, detailed.** Identity OTP request/verify (find-or-create one identity per mobile number); authenticated `POST /customers/register`; **customerId = Identity `sub`**. ADR-003. Owners: A (Identity), B (Customer). 2026-11-28 |
+| D-05 | Customer auth MVP | Mobile OTP; dev OTP adapter locally; real provider before production | **Approved.** Dev fixed-code adapter that cannot start under `prod`; production SMS provider is open item OI-3 (before Phase 8). ADR-003. Owner: A. 2026-11-28 |
+| D-06 | Business/staff auth MVP | Email/password with secure hashing | **Approved.** Staff set their own password with a one-time activation code; the password never passes through Business. ADR-002, ADR-005. Owner: A. 2026-11-28 |
+| D-07 | JWT claims | iss, aud, sub, iat, exp, jti, authorities; avoid PII | **Approved with additions:** `nbf`, `auth_time`, `principal_type`, single-role `authorities`, staff `business_id` (active business). No `business_ids` list. RS256 + JWKS. ADR-004, ADR-005. Owner: A. 2026-11-28 |
+| D-08 | Membership authorization | Resolve trusted membership; never trust browser businessId | **Approved, detailed.** Identity role grants are authoritative. Explicit active-business selection/switching (`POST /auth/session/active-business`). Customer business context verified against the customer-link projection. ADR-004, ADR-006. Owners: A + B. 2026-11-28 |
+| D-09 | Loyalty redemption consistency | Loyalty idempotent reserve/consume/release; Rewards owns lifecycle | **Approved with modification:** hold/consume/release keyed by `redemptionId`; Rewards states incl. **`REDEEMING`**; `REDEEMED` only after Loyalty confirms the debit; recovery worker; Loyalty never auto-releases. ADR-008. Owner: B. 2026-11-28 |
+| D-10 | Event delivery | Transactional outbox + consumer inbox/idempotency | **Approved, detailed.** Outbox and inbox rules, DLT, bounded retries, readiness handling. ADR-006, `05` §4. Owners: A + B. 2026-11-28 |
+| D-11 | Initial loyalty mode | One active program per business, stamps or points | **Approved with modification:** immutable program versions, append-only ledger, documented precision, rounding, reversal, partial-refund (deferred) and deactivation rules. ADR-010. Owner: B. 2026-11-28 |
+| D-12 | Notification channel | Defer until core loop | **Approved with modification:** external channel still deferred to Phase 7 (OI-4), but **basic reward notifications are delivered in-app in Phase 5**. ADR-013. Owners: B (Rewards, Customer Portal). 2026-11-28 |
+| D-13 | Local ports and service names | Record in docker-compose and README files | **Approved:** see §3. Owner: A (Compose); each service README. 2026-11-28 |
+| D-14 | Frontend conventions | React + TS + Vite; one styling approach | **Approved:** React, TypeScript (strict), Vite, Tailwind CSS, TanStack Query, React Router, MSW (dev-only), openapi-typescript, Vitest, Testing Library, Playwright. ADR-014. Owners: A + B. 2026-11-28 |
+| D-15 | API error format | RFC 7807 Problem Details + code + correlationId | **Approved** with the optional `retryable` field added. `04` §3. Owners: A + B. 2026-11-28 |
+
+## 2. Phase 0 architecture decisions A1 … A14
+
+| ID | Decision | Outcome | ADR |
+|---|---|---|---|
+| A1 | Single-developer delivery model | Approved | ADR-001 |
+| A2 | Phase plan | Approved with modification (basic reward notifications kept in the MVP) | ADR-001, ADR-013 |
+| A3 | Identity as leaf; Business coordinates registration and staff | Approved with modification (durable, recoverable workflow) | ADR-002 |
+| A4 | Customer OTP and identity | Approved | ADR-003 |
+| A5 | JWT claims | Approved with modification (explicit active-business selection/switching) | ADR-004 |
+| A6 | Customer–business link propagation | Approved with modification (outbox, inbox, readiness handling, retry safety) | ADR-006 |
+| A7 | Reward unlock ownership | **Recommendation changed:** Rewards owns eligibility and emits `RewardUnlocked` per `rewardId` | ADR-007 |
+| A8 | Redemption/debit consistency | Approved with modification (`REDEEMING` state, recovery) | ADR-008 |
+| A9 | Redemption codes and verification | Approved with modification (verification proof, full revalidation) | ADR-009 |
+| A10 | Token, session and edge security | Approved with modification (CSRF, strict CORS, secure cookies, reuse detection) | ADR-005 |
+| A11 | Loyalty program model | Approved with modification (money, rounding, reversal, refunds, deactivation documented) | ADR-010 |
+| A12 | Cross-cutting conventions | Approved with modification (account deletion kept as a production requirement) | ADR-011, ADR-012 |
+| A13 | Documentation consolidation | Approved (kit committed as delivered in `4108192`, then consolidated) | — (see `PRD_CHANGE_REGISTER.md` §3) |
+| A14 | Technology versions | Approved with modification (Boot 4.1.x + Cloud 2025.1.x, verified) | ADR-014 |
+
+## 3. Local ports, service names, databases and environment variables (D-13)
+
+| Service / app | Docker service name | Local port | Database (own credentials) | Kafka consumer group |
+|---|---|---|---|---|
+| API Gateway | `api-gateway` | 8080 | — | — |
+| Identity | `identity-service` | 8081 | `identity_db` | `identity-service-v1` |
+| Business | `business-service` | 8082 | `business_db` | — |
+| Customer | `customer-service` | 8083 | `customer_db` | `customer-service-v1` |
+| Purchase | `purchase-service` | 8084 | `purchase_db` | `purchase-service-v1` |
+| Loyalty | `loyalty-service` | 8085 | `loyalty_db` | `loyalty-service-v1` |
+| Rewards | `rewards-service` | 8086 | `rewards_db` | `rewards-service-v1` |
+| Business Portal | — (Vite dev server) | 5173 | — | — |
+| Customer Portal | — (Vite dev server) | 5174 | — | — |
+| PostgreSQL | `postgres` | 5432 | one instance, six databases, six users | — |
+| Kafka (KRaft) | `kafka` | 9092 | — | — |
+| Redis | `redis` | 6379 | — | — |
+
+**Environment variable names** (names only; never commit values; `.env.example` holds placeholders):
+- **Common:** `SPRING_PROFILES_ACTIVE`, `SERVER_PORT`, `DATABASE_URL`, `DATABASE_USERNAME`, `DATABASE_PASSWORD`, `KAFKA_BOOTSTRAP_SERVERS`, `JWT_ISSUER`, `JWT_AUDIENCE`, `IDENTITY_JWKS_URI`.
+- **Callers of internal APIs:** `IDENTITY_TOKEN_URI`, `SERVICE_CLIENT_ID`, `SERVICE_CLIENT_SECRET`.
+- **Gateway:** `CORS_ALLOWED_ORIGINS`, `REDIS_HOST`, `REDIS_PORT`, `REDIS_PASSWORD`, `<SERVICE>_URI` per route target.
+- **Identity:** `JWT_PRIVATE_KEY_PATH`, `JWT_KEY_ID`, `OTP_SENDER` (`dev-fixed-code` | provider), `GROWLOOP_DEV_OTP` (dev only), `OTP_HMAC_KEY`, `REDIS_HOST`, `REDIS_PORT`, `REDIS_PASSWORD`, `CORS_ALLOWED_ORIGINS` (Origin checks), `SERVICE_CLIENTS_CONFIG` (hashed client secrets).
+- **Business:** `IDENTITY_INTERNAL_URI`, `REGISTRATION_TICKET_ENCRYPTION_KEY`, `CUSTOMER_PORTAL_BASE_URL` (join URL).
+- **Customer:** `BUSINESS_PUBLIC_URI`.
+- **Purchase:** `PURCHASE_MAX_AMOUNT`.
+- **Rewards:** `LOYALTY_INTERNAL_URI`, `REDEMPTION_CODE_PEPPER`.
+
+## 4. Open items (not blocking Phase 1 unless stated)
+
+| ID | Item | Recommendation | Needed before |
+|---|---|---|---|
+| OI-1 | How Customer Service gets the customer's verified mobile number | **Resolved 2026-11-28 by the project owner: internal lookup.** `GET /internal/v1/customer-identities/{customerId}/contact` on Identity, service token scope `identity.customer-contact`, called at first profile creation. ADR-003, ADR-005, `04` §6 and §11. | Done |
+| OI-2 | Retention period for financial, loyalty and audit records after erasure | Product owner / legal to decide | Phase 8 |
+| OI-3 | Production SMS/OTP provider | Choose with notification channel review | Phase 8 (production) |
+| OI-4 | External notification channel (email, SMS or WhatsApp) | Decide at Phase 7 start | Phase 7 |
+| OI-5 | When machine-readable contracts (OpenAPI YAML, JSON Schemas, example fixtures) are written | **Resolved 2026-11-28 by the project owner: per phase.** v1 is frozen in `04`/`05`. `contracts/shared/*` (error, event envelope) is the first Phase 1 task. Each service's OpenAPI and its event schemas and examples are written at the start of the phase that implements them, before any code, and must match `04`/`05`. | Done |
+| OI-6 | npm vs pnpm workspaces | Decide in Phase 1 | Phase 1 |
+| OI-7 | Confirm Boot 4.1 OSS support dates and the Java 21 statement from official pages (not rendered on 2026-11-28) | Re-check at Phase 1 start (ADR-014) | Phase 1 |
+
+## Approval
+
+- Project owner (Person A and Person B workstreams): approved decisions A1–A14 with modifications, 2026-11-28 (chat approval). OI-1 resolved (internal lookup) and OI-5 resolved (per phase), 2026-11-28.
+- Contract version approved: **v1 (Phase 0 revision)**. API contract `04` and event contract `05` frozen as of 2026-11-28.
