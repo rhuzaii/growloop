@@ -1,5 +1,8 @@
-# Reviewed false positives only (2026-11-28). Each entry is an exact finding fingerprint, never a whole rule or path.
-# Delivery-kit prose "| API docs | OpenAPI 3, generated/published per service |" matched the generic-api-key pattern.
+# Reviewed false positives only. Each entry is an exact finding fingerprint, never a whole rule or path.
+# 2026-11-28: the API-docs row of 01_PRODUCT_SCOPE_AND_DECISIONS.md (line 82, plain prose about OpenAPI) matches
+# the generic-api-key pattern. Do not quote that text in this file: quoting it creates a new finding.
 41081925b9029188ea5455c5336d76e6e2bd8ad7:GrowLoop_Claude_Delivery_Kit/PERSON_A/01_PRODUCT_SCOPE_AND_DECISIONS.md:generic-api-key:82
 41081925b9029188ea5455c5336d76e6e2bd8ad7:GrowLoop_Claude_Delivery_Kit/PERSON_B/01_PRODUCT_SCOPE_AND_DECISIONS.md:generic-api-key:82
 41081925b9029188ea5455c5336d76e6e2bd8ad7:GrowLoop_Claude_Delivery_Kit/SHARED/01_PRODUCT_SCOPE_AND_DECISIONS.md:generic-api-key:82
+# The first version of this file (commit a9b97f2, already pushed) quoted that prose on line 2.
+a9b97f2be9e06177649e6e86d2ab4916bdbd1225:.gitleaksignore:generic-api-key:2
