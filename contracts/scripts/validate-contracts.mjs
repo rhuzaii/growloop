@@ -61,6 +61,11 @@ for (const schemaFile of schemaFiles) {
       checked++;
       if (kind === 'valid' && !ok) failures.push(`${relative(root, path)}: expected valid, got ${ajv.errorsText(validate.errors)}`);
       if (kind === 'invalid' && ok) failures.push(`${relative(root, path)}: expected to be rejected but it validated`);
+      const isEventPayloadSchema = relative(root, schemaFile).startsWith('events/');
+      if (isEventPayloadSchema && doc && typeof doc === 'object') {
+        const bad = Object.keys(doc).filter((k) => FORBIDDEN_EVENT_FIELDS.has(k.toLowerCase()));
+        if (bad.length) failures.push(`${relative(root, path)}: event payload contains forbidden field(s): ${bad.join(', ')}`);
+      }
       if (doc && typeof doc.payload === 'object' && doc.payload !== null) {
         const bad = Object.keys(doc.payload).filter((k) => FORBIDDEN_EVENT_FIELDS.has(k.toLowerCase()));
         if (bad.length) failures.push(`${relative(root, path)}: event payload contains forbidden field(s): ${bad.join(', ')}`);

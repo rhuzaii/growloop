@@ -1,0 +1,255 @@
+openapi: 3.1.1
+info:
+  title: GrowLoop Customer Service
+  version: 1.0.0
+  description: |
+    Owner: Person B. Customer profile and customer–business memberships (ADR-003, ADR-006). Transcribes 04 §6 for
+    the Phase 2 scope; business-user search (`GET /api/v1/customers`, `GET /api/v1/customers/{customerId}`) is added in
+    Phase 3 and erasure requests in Phase 6 (ADR-012).
+
+    customerId = the Identity `sub` of the customer token. The verified mobile number is never accepted from the
+    client: Customer fetches it from Identity's internal contact endpoint (OI-1). Every operation here requires a
+    customer access token (ROLE_CUSTOMER) and acts only on the caller's own data.
+servers:
+  - url: http://localhost:8080
+    description: Local Gateway
+tags:
+  - name: registration
+    description: Join a café (creates the profile on first join).
+  - name: profile
+    description: The caller's own profile, memberships and preferences.
+paths:
+  /api/v1/customers/register:
+    post:
+      tags: [registration]
+      operationId: registerCustomer
+      summary: Create the profile (first time) and join the café identified by its join slug
+      description: |
+        Resolves `joinSlug` through Business's public lookup; on first registration fetches the verified mobile number
+        from Identity. In one transaction creates the profile (if absent), the membership (unique per customer and
+        business), the consent records and the `CustomerRegistered` outbox event. Repeating the call for an existing
+        membership returns 200 with the same result (idempotent); profile fields are then ignored (use PATCH /me).
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RegisterCustomerRequest' }
+            examples:
+              default:
+                value: { joinSlug: coffee-house, fullName: Rahul Sharma, email: null, dateOfBirth: null, termsAccepted: true, termsVersion: '2026-11', marketingConsent: false }
+      responses:
+        '201':
+          description: Membership created (profile created if this was the first café).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CustomerRegistration' }
+              examples:
+                default: { $ref: '#/components/examples/CustomerRegistration' }
+        '200':
+          description: The membership already existed (idempotent repeat).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CustomerRegistration' }
+              examples:
+                default: { $ref: '#/components/examples/CustomerRegistration' }
+        '400': { $ref: '../shared/common.openapi.yaml#/components/responses/BadRequest' }
+        '401': { $ref: '../shared/common.openapi.yaml#/components/responses/Unauthorized' }
+        '403':
+          description: ACCESS_DENIED (not a customer token) or CUSTOMER_IDENTITY_NOT_ACTIVE.
+          content: { application/problem+json: { schema: { $ref: '../shared/common.openapi.yaml#/components/schemas/ProblemDetails' } } }
+        '404':
+          description: BUSINESS_NOT_FOUND (unknown or inactive join slug).
+          content: { application/problem+json: { schema: { $ref: '../shared/common.openapi.yaml#/components/schemas/ProblemDetails' } } }
+        '422':
+          description: TERMS_NOT_ACCEPTED, TERMS_VERSION_OUTDATED or BUSINESS_NOT_ACCEPTING_MEMBERS.
+          content: { application/problem+json: { schema: { $ref: '../shared/common.openapi.yaml#/components/schemas/ProblemDetails' } } }
+        '503':
+          description: IDENTITY_UNAVAILABLE or BUSINESS_UNAVAILABLE (retryable; nothing was written).
+          headers:
+            Retry-After: { $ref: '../shared/common.openapi.yaml#/components/headers/RetryAfter' }
+          content: { application/problem+json: { schema: { $ref: '../shared/common.openapi.yaml#/components/schemas/ProblemDetails' } } }
+
+  /api/v1/customers/me:
+    get:
+      tags: [profile]
+      operationId: getMyProfile
+      summary: The caller's profile and memberships
+      description: 404 CUSTOMER_PROFILE_NOT_FOUND before the first registration — the portal then shows the registration form.
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Profile.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CustomerProfile' }
+              examples:
+                default: { $ref: '#/components/examples/CustomerProfile' }
+        '401': { $ref: '../shared/common.openapi.yaml#/components/responses/Unauthorized' }
+        '403': { $ref: '../shared/common.openapi.yaml#/components/responses/Forbidden' }
+        '404':
+          description: CUSTOMER_PROFILE_NOT_FOUND.
+          content: { application/problem+json: { schema: { $ref: '../shared/common.openapi.yaml#/components/schemas/ProblemDetails' } } }
+    patch:
+      tags: [profile]
+      operationId: updateMyProfile
+      summary: Update permitted fields (fullName, email, dateOfBirth). The mobile number cannot be changed.
+      description: JSON merge semantics — omitted fields are unchanged; `null` clears email or dateOfBirth (fullName cannot be cleared).
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateProfileRequest' }
+            examples:
+              default: { value: { email: rahul@example.com } }
+      responses:
+        '200':
+          description: Updated profile.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CustomerProfile' }
+              examples:
+                default: { $ref: '#/components/examples/CustomerProfile' }
+        '400': { $ref: '../shared/common.openapi.yaml#/components/responses/BadRequest' }
+        '401': { $ref: '../shared/common.openapi.yaml#/components/responses/Unauthorized' }
+        '403': { $ref: '../shared/common.openapi.yaml#/components/responses/Forbidden' }
+        '404':
+          description: CUSTOMER_PROFILE_NOT_FOUND.
+          content: { application/problem+json: { schema: { $ref: '../shared/common.openapi.yaml#/components/schemas/ProblemDetails' } } }
+
+  /api/v1/customers/me/preferences:
+    get:
+      tags: [profile]
+      operationId: getMyPreferences
+      summary: Communication preferences (marketing consent is separate from transactional messaging)
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Preferences.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Preferences' }
+              examples:
+                default: { value: { marketingConsent: false, updatedAt: '2026-11-28T10:02:00Z' } }
+        '401': { $ref: '../shared/common.openapi.yaml#/components/responses/Unauthorized' }
+        '403': { $ref: '../shared/common.openapi.yaml#/components/responses/Forbidden' }
+        '404':
+          description: CUSTOMER_PROFILE_NOT_FOUND.
+          content: { application/problem+json: { schema: { $ref: '../shared/common.openapi.yaml#/components/schemas/ProblemDetails' } } }
+    put:
+      tags: [profile]
+      operationId: updateMyPreferences
+      summary: Replace preferences; every change is stored as a consent record
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdatePreferencesRequest' }
+            examples:
+              default: { value: { marketingConsent: true } }
+      responses:
+        '200':
+          description: Updated.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Preferences' }
+              examples:
+                default: { value: { marketingConsent: true, updatedAt: '2026-11-28T10:05:00Z' } }
+        '400': { $ref: '../shared/common.openapi.yaml#/components/responses/BadRequest' }
+        '401': { $ref: '../shared/common.openapi.yaml#/components/responses/Unauthorized' }
+        '403': { $ref: '../shared/common.openapi.yaml#/components/responses/Forbidden' }
+        '404':
+          description: CUSTOMER_PROFILE_NOT_FOUND.
+          content: { application/problem+json: { schema: { $ref: '../shared/common.openapi.yaml#/components/schemas/ProblemDetails' } } }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Customer access token (ROLE_CUSTOMER); sub is the customerId.
+  schemas:
+    MembershipStatus:
+      type: string
+      enum: [ACTIVE, SUSPENDED, LEFT, ERASED]
+    RegisterCustomerRequest:
+      type: object
+      required: [joinSlug, fullName, termsAccepted, termsVersion, marketingConsent]
+      additionalProperties: false
+      properties:
+        joinSlug: { type: string, pattern: '^[a-z0-9](?:[a-z0-9-]{1,58}[a-z0-9])$' }
+        fullName: { type: string, minLength: 1, maxLength: 120 }
+        email: { type: ['string', 'null'], format: email, maxLength: 254 }
+        dateOfBirth: { type: ['string', 'null'], format: date, description: Must be in the past; age is not enforced in the MVP. }
+        termsAccepted: { type: boolean, const: true }
+        termsVersion: { type: string, minLength: 1, maxLength: 20, description: Version of the terms shown to the customer; must equal the current version. }
+        marketingConsent: { type: boolean }
+    CustomerRegistration:
+      type: object
+      required: [customerId, businessId, fullName, membershipStatus]
+      properties:
+        customerId: { type: string, format: uuid }
+        businessId: { type: string, format: uuid }
+        fullName: { type: string }
+        membershipStatus: { $ref: '#/components/schemas/MembershipStatus' }
+    Membership:
+      type: object
+      required: [businessId, membershipStatus, joinedAt]
+      properties:
+        businessId: { type: string, format: uuid }
+        membershipStatus: { $ref: '#/components/schemas/MembershipStatus' }
+        joinedAt: { type: string, format: date-time }
+    CustomerProfile:
+      type: object
+      required: [customerId, fullName, mobileNumber, email, dateOfBirth, registeredAt, memberships]
+      properties:
+        customerId: { type: string, format: uuid }
+        fullName: { type: string }
+        mobileNumber: { type: string, pattern: '^\+[1-9][0-9]{7,14}$', description: Verified number from Identity; read-only. }
+        email: { type: ['string', 'null'], format: email }
+        dateOfBirth: { type: ['string', 'null'], format: date }
+        registeredAt: { type: string, format: date-time }
+        memberships:
+          type: array
+          items: { $ref: '#/components/schemas/Membership' }
+    UpdateProfileRequest:
+      type: object
+      minProperties: 1
+      additionalProperties: false
+      properties:
+        fullName: { type: string, minLength: 1, maxLength: 120 }
+        email: { type: ['string', 'null'], format: email, maxLength: 254 }
+        dateOfBirth: { type: ['string', 'null'], format: date }
+    Preferences:
+      type: object
+      required: [marketingConsent, updatedAt]
+      description: Transactional channel preferences are added in Phase 7 with the Notification Service (additive).
+      properties:
+        marketingConsent: { type: boolean }
+        updatedAt: { type: string, format: date-time }
+    UpdatePreferencesRequest:
+      type: object
+      required: [marketingConsent]
+      additionalProperties: false
+      properties:
+        marketingConsent: { type: boolean }
+  examples:
+    CustomerRegistration:
+      value: { customerId: 0b9a7f43-2c1d-4e8a-b6f5-7d3e2a1c9b08, businessId: 1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f, fullName: Rahul Sharma, membershipStatus: ACTIVE }
+    CustomerProfile:
+      value:
+        customerId: 0b9a7f43-2c1d-4e8a-b6f5-7d3e2a1c9b08
+        fullName: Rahul Sharma
+        mobileNumber: '+919876543210'
+        email: rahul@example.com
+        dateOfBirth: null
+        registeredAt: '2026-11-28T10:02:00Z'
+        memberships: [ { businessId: 1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f, membershipStatus: ACTIVE, joinedAt: '2026-11-28T10:02:00Z' } ]

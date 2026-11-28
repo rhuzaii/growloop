@@ -3,6 +3,8 @@
 > **Revision:** Phase 0 approved revision (2026-11-28). The original text is in commit `4108192`.
 > Changes from the original are marked **[Changed: ADR-xxx]** or **[New: ADR-xxx]**.
 > Before a phase is implemented, its endpoints are transcribed into `contracts/<service>/openapi.yaml`. The OpenAPI file must not contradict this document, and any contradiction is a contract change that needs approval.
+>
+> **Phase 2 transcription (approved 2026-11-28):** `contracts/identity`, `contracts/business`, `contracts/customer` and `contracts/gateway` are authoritative for field-level detail. The approved changes C1–C11 are marked **[Phase 2 C#]** below.
 
 ## 1. Contract rules
 
@@ -165,6 +167,12 @@ Request: name, description, address, phone, logoUrl, operatingHours (free-form t
 ```
 Never exposes owner email, staff, private settings, `businessCode` or internal data. Unknown slugs and non-active businesses return `404 BUSINESS_NOT_FOUND`.
 
+### `PATCH /api/v1/businesses/me/status` — OWNER; `If-Match` required **[Phase 2 C1]**
+`{ "status": "ACTIVE|INACTIVE" }`. An INACTIVE business no longer resolves publicly and accepts no new customer memberships.
+
+### `If-Match` on business updates **[Phase 2 C9]**
+`PUT /businesses/me`, `PATCH /businesses/me/join-slug` and `PATCH /businesses/me/status` require `If-Match`. A stale version returns `412 PRECONDITION_FAILED`.
+
 ### `GET /api/v1/businesses/me/qr` — staff (any role)
 `{ "joinUrl": "https://<customer-portal-origin>/join/coffee-house" }`. The QR payload is the public join URL only. The QR image is rendered and downloaded in the Business Portal.
 
@@ -177,7 +185,7 @@ Business-side counts used by the basic dashboard (Phase 6).
 | `GET /api/v1/staff` | OWNER, MANAGER | Paged; `{staffId, userId, displayName, email, role, status, rolePending}` |
 | `POST /api/v1/staff` | OWNER (any role except OWNER), MANAGER (STAFF only) | `Idempotency-Key` required. `{email, displayName, role}` → `202 {staffId, status: PENDING_PROVISIONING}` |
 | `GET /api/v1/staff/{staffId}` | OWNER, MANAGER | Status polling |
-| `POST /api/v1/staff/{staffId}/activation-code` | OWNER, MANAGER (STAFF targets) | `200 {activationCode, expiresAt}`. Shown once. Only while `PENDING_ACTIVATION`. |
+| `POST /api/v1/staff/{staffId}/activation-code` | OWNER, MANAGER (STAFF targets) | `200 {activationCode, expiresAt}`. Shown once. Only while `PENDING_ACTIVATION`. **[Phase 2 C3]** 10 Crockford Base32 characters (`XXXXX-XXXXX`), 72 h, single use, invalid after 5 failed attempts. |
 | `PATCH /api/v1/staff/{staffId}/role` | OWNER | `If-Match`; `{role: MANAGER\|STAFF}` → `202` |
 | `POST /api/v1/staff/{staffId}/suspend`, `/reactivate` | OWNER; MANAGER for STAFF targets | `202` |
 
@@ -214,12 +222,16 @@ Returns the profile and `memberships: [{businessId, membershipStatus, joinedAt}]
 Allowed fields only: `fullName`, `email`, `dateOfBirth`. The mobile number is not changeable in the MVP.
 
 ### `GET /api/v1/customers/me/preferences`, `PUT /api/v1/customers/me/preferences` — customer
-`{ "marketingConsent": false, "transactionalChannels": {...} }`. Marketing consent is kept separate from transactional preferences, and every change is stored as a consent record.
+`{ "marketingConsent": false }` (the response adds `updatedAt`). Marketing consent is kept separate from transactional preferences, and every change is stored as a consent record. **[Phase 2 C5]** `transactionalChannels` is added in Phase 7, together with the Notification Service (additive).
 
 ### `POST /api/v1/customers/me/erasure-requests` — customer, recent authentication **[New: ADR-012]**
 `{ "confirm": true }` → `202 { "erasureRequestId": "uuid", "status": "REQUESTED" }`. Errors: `403 REAUTHENTICATION_REQUIRED`.
 
 ### `GET /api/v1/customers/me/erasure-requests/{id}` — customer **[New: ADR-012]**
+
+> **[Phase 2 C6]** `GET /api/v1/customers`, `GET /api/v1/customers/{customerId}` and `GET /api/v1/customers/summary` are implemented in Phase 3 (`07` Phase 3 "Customer search"). The erasure endpoints above are implemented in Phase 6 (ADR-012).
+>
+> **[Phase 2 C7]** `POST /customers/register` also returns `503 IDENTITY_UNAVAILABLE` / `503 BUSINESS_UNAVAILABLE` (retryable; nothing written) and `422 TERMS_VERSION_OUTDATED` (`termsVersion` must equal the current terms version).
 
 ### `GET /api/v1/customers` — OWNER, MANAGER (browse/filter); STAFF (search only) **[Changed: ADR-011 §3]**
 Query: `q` (name, phone or customer ID; STAFF must send at least 3 characters), `status`, `page`, `size`, `sort`.
@@ -409,11 +421,14 @@ Routes are evaluated **in order**; the first match wins.
 | 8 | `/api/v1/loyalty/**` | loyalty-service | Bearer |
 | 9 | `/api/v1/rewards/**` | rewards-service | Bearer |
 
+**[Phase 2 C10]** The full Gateway policy (per-route rate limits, including refresh/logout 30/min per IP and other auth routes 60/min per IP; `503 SERVICE_UNAVAILABLE` when a service is unreachable; stripping inbound `Forwarded` / `X-Forwarded-*` / `X-Internal-*` / `X-User-*`) is in `contracts/gateway/README.md`.
+
 ## 11. Internal service-to-service APIs (service tokens only, never routed) **[New: ADR-002, ADR-005, ADR-008]**
 
 | Service | Endpoint | Caller | Scope |
 |---|---|---|---|
-| Identity | `POST /internal/v1/oauth/token` (client credentials) | every service needing internal calls | n/a (client authentication) |
+| Identity | `POST /internal/v1/oauth/token` (client credentials; form fields `grant_type`, `audience` (required), `scope`) **[Phase 2 C8]** | every service needing internal calls | n/a (client authentication) |
+| Identity | `GET /internal/v1/grants?businessId=` → grants of one business, each with `identityStatus` (read-only; for staff-directory reconciliation) **[Phase 2 C2]** | business-service | `identity.grants` |
 | Identity | `GET /.well-known/jwks.json` | Gateway and all services | none (public keys; internal network) |
 | Identity | `POST /internal/v1/owner-activations` `{registrationId, registrationTicket, businessId, businessLabel}` → `{userId}` | business-service | `identity.provisioning` |
 | Identity | `POST /internal/v1/staff-provisionings` `{operationId, businessId, businessLabel, email, displayName, role}` → `{userId, identityStatus}` | business-service | `identity.provisioning` |
@@ -427,6 +442,8 @@ Routes are evaluated **in order**; the first match wins.
 | Loyalty | `GET /internal/v1/loyalty/holds/{holdId}` | rewards-service | `loyalty.holds` |
 
 All internal endpoints are idempotent as defined in their ADRs, use Problem Details errors, and require connect/read timeouts on the caller (1 s / 3 s by default).
+
+**[Phase 2 C11]** The OpenAPI documents list additional, more specific error codes, for example `GRANT_ALREADY_EXISTS`, `IDEMPOTENCY_MISMATCH`, `VERSION_CONFLICT`, `STAFF_ALREADY_EXISTS`, `ROLE_CHANGE_PENDING`, `INVALID_CLIENT`, `INVALID_SCOPE` and `PRECONDITION_FAILED`.
 
 ## 12. Cross-service API rules
 

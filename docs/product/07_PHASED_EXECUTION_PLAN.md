@@ -73,7 +73,7 @@ Exit gate:
 
 **Person B**
 - Customer Service: profile (`customerId = sub`), memberships, consents, authenticated registration, **outbox publishing `CustomerRegistered`** **[ADR-003, ADR-006]**.
-- Shared inbox/outbox implementation proven here first; customer-link projection consumers scaffolded in Purchase, Loyalty and Rewards **[ADR-006]**.
+- Shared inbox/outbox implementation proven here first; customer-link projection consumers scaffolded in Purchase, Loyalty and Rewards **[ADR-006]**. **[Phase 2 Q1, approved]** In those three services, only the consumer, the inbox and the `customer_business_links` projection: no purchase, loyalty or reward logic.
 - Customer Portal: shell, QR landing, OTP login, registration, `CUSTOMER_LINK_PENDING` handling.
 - Verified mobile number fetched from Identity's internal contact endpoint at first registration (OI-1, ADR-003). Person A adds that endpoint in Identity.
 

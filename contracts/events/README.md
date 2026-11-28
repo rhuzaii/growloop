@@ -1,0 +1,25 @@
+# Event contracts
+
+Per-event payload schemas: `<domain>/<EventType>.v<N>.schema.json`, with examples in
+`<domain>/examples/<EventType>.v<N>/{valid,invalid}/`. Every event is wrapped in `shared/event-envelope.schema.json`.
+
+## Topics defined so far
+
+| Topic | Producer (owns topic + DLT) | Key | Partitions (local / deployed) | Retention | Events | Consumers |
+|---|---|---|---|---|---|---|
+| `growloop.customer.events.v1` | customer-service | `customerId` | 1 / 6 | **unbounded** (`retention.ms=-1`, ADR-006 projection rebuild) | `CustomerRegistered` v1 (Phase 2) | purchase-service-v1, loyalty-service-v1, rewards-service-v1 (customer-link projections) |
+| `growloop.customer.events.v1.dlt` | customer-service | as source | 1 / 6 | 14 days | poison messages from any consumer group, with failure headers | operators |
+
+**Topic ownership.** The producing service declares its topic and DLT, and the topics are created idempotently at startup by Spring Kafka `KafkaAdmin`. Broker-side auto-creation is disabled. The topic is never created by a consumer.
+
+**Producer rules.**
+- Publishing goes through the transactional outbox only. The `eventId` is the outbox row ID.
+- Kafka settings: `acks=all`, idempotent producer.
+
+**Consumer rules.**
+- Inbox table `processed_events(event_id PK, …)`. The inbox row and the projection update are written in one transaction, so duplicates are skipped.
+- A consumer verifies that `envelope.businessId == payload.businessId`.
+- Error handling:
+  - transient errors: bounded backoff, 1 s → 60 s, 10 attempts;
+  - poison messages, unknown `eventVersion` and schema failures: sent to `<topic>.dlt`.
+- Projection updates are applied only when `membershipVersion` is newer than the stored one.

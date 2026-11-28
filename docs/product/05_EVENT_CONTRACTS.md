@@ -55,9 +55,9 @@ Rules:
 
 #### `CustomerRegistered` v1 (aggregate `CustomerMembership`)
 ```json
-{ "customerId": "uuid", "businessId": "uuid", "membershipStatus": "ACTIVE", "membershipVersion": 1, "joinedAt": "2026-11-23T12:00:00Z" }
+{ "membershipId": "uuid", "customerId": "uuid", "businessId": "uuid", "membershipStatus": "ACTIVE", "membershipVersion": 1, "joinedAt": "2026-11-23T12:00:00Z" }
 ```
-Emitted once per new customer–business membership. This is the PRD event name (§9.5).
+Emitted once per new customer–business membership. This is the PRD event name (§9.5). **[Phase 2 C4]** `membershipId` was added; it is also the envelope `aggregateId`. Schema: `contracts/events/customer/CustomerRegistered.v1.schema.json`.
 
 #### `CustomerMembershipStatusChanged` v1
 ```json

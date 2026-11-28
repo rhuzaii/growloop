@@ -1,0 +1,637 @@
+openapi: 3.1.1
+info:
+  title: GrowLoop Business Service
+  version: 1.0.0
+  description: |
+    Owner: Person A. Business profile, join slug, businessCode, staff directory, and the coordinator of the durable
+    owner-registration workflow and staff identity operations (ADR-002, ADR-011). Transcribes 04 §5.
+
+    Business-scoped endpoints take the business ONLY from the token's `business_id` claim (ADR-004); there is no
+    business id in these paths. Roles per ADR-011 §3. Business calls Identity's internal APIs (service token) and is
+    never called by Identity.
+servers:
+  - url: http://localhost:8080
+    description: Local Gateway
+tags:
+  - name: registration
+    description: Public owner registration workflow (step 2) and status.
+  - name: public
+    description: Public, limited business lookup for QR onboarding.
+  - name: business
+    description: The caller's active business (business-scoped staff token).
+  - name: staff
+    description: Staff directory and staff identity operations.
+paths:
+  /api/v1/businesses/register:
+    post:
+      tags: [registration]
+      operationId: registerBusiness
+      summary: Step 2 of owner registration — create the café through the durable workflow (ADR-002 §3)
+      description: |
+        Persists the registration (PENDING_IDENTITY) and a business in PENDING_ACTIVATION, reserving its join slug and
+        businessCode, then activates the owner in Identity. Completes inline when Identity answers within the request
+        (201), otherwise returns 202 and the recovery worker retries (poll the status endpoint). Never returns tokens:
+        after COMPLETED the portal logs in. Idempotency-Key required. Rate limited: 5/hour per IP.
+      security: []
+      parameters:
+        - $ref: '../shared/common.openapi.yaml#/components/parameters/IdempotencyKey'
+        - $ref: '../shared/common.openapi.yaml#/components/parameters/CorrelationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RegisterBusinessRequest' }
+            examples:
+              default:
+                value:
+                  registrationTicket: rt_8kQ2mZp4Xv7Lw1sN9cTb5yHa
+                  businessName: Coffee House
+                  description: Neighbourhood café
+                  phone: '+918041234567'
+                  address: { line1: 12 Example Road, city: Bengaluru, state: Karnataka, postalCode: '560001', country: IN }
+      responses:
+        '201':
+          description: Registration completed; the business is ACTIVE.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RegistrationStatus' }
+              examples:
+                completed: { $ref: '#/components/examples/RegistrationCompleted' }
+        '202':
+          description: Accepted; Identity did not answer in time. Poll the status endpoint.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RegistrationStatus' }
+              examples:
+                inProgress: { $ref: '#/components/examples/RegistrationInProgress' }
+        '400': { $ref: '../shared/common.openapi.yaml#/components/responses/BadRequest' }
+        '409':
+          description: EMAIL_ALREADY_REGISTERED (definitive rejection from Identity; the registration is FAILED), or IDEMPOTENCY_KEY_IN_PROGRESS (retryable).
+          content: { application/problem+json: { schema: { $ref: '../shared/common.openapi.yaml#/components/schemas/ProblemDetails' } } }
+        '422':
+          description: REGISTRATION_TICKET_INVALID (invalid, expired or already used — the registration is FAILED) or IDEMPOTENCY_KEY_REUSED.
+          content: { application/problem+json: { schema: { $ref: '../shared/common.openapi.yaml#/components/schemas/ProblemDetails' } } }
+        '429': { $ref: '../shared/common.openapi.yaml#/components/responses/TooManyRequests' }
+
+  /api/v1/businesses/registrations/{registrationId}:
+    get:
+      tags: [registration]
+      operationId: getRegistrationStatus
+      summary: Registration status (public; the unguessable registrationId is the key)
+      description: >-
+        Internal states map to IN_PROGRESS (PENDING_IDENTITY, STUCK, COMPENSATING), COMPLETED and FAILED. Rate limited: 60/min per IP.
+      security: []
+      parameters:
+        - { name: registrationId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: Status.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RegistrationStatus' }
+              examples:
+                completed: { $ref: '#/components/examples/RegistrationCompleted' }
+                failed:
+                  value: { registrationId: 5e6f7081-92a3-4b4c-8d5e-6f708192a3b4, status: FAILED, businessId: null, failureCode: REGISTRATION_TICKET_INVALID }
+        '404': { $ref: '../shared/common.openapi.yaml#/components/responses/NotFound' }
+        '429': { $ref: '../shared/common.openapi.yaml#/components/responses/TooManyRequests' }
+
+  /api/v1/businesses/public/{joinSlug}:
+    get:
+      tags: [public]
+      operationId: getPublicBusiness
+      summary: Public, limited business information for QR onboarding
+      description: >-
+        Only ACTIVE businesses resolve; unknown, inactive or failed slugs return 404 BUSINESS_NOT_FOUND. Rate limited: 60/min per IP.
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/JoinSlug'
+      responses:
+        '200':
+          description: Public business.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PublicBusiness' }
+              examples:
+                default: { value: { businessId: 1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f, name: Coffee House, logoUrl: null, joinSlug: coffee-house, status: ACTIVE } }
+        '404': { $ref: '../shared/common.openapi.yaml#/components/responses/NotFound' }
+        '429': { $ref: '../shared/common.openapi.yaml#/components/responses/TooManyRequests' }
+
+  /api/v1/businesses/me:
+    get:
+      tags: [business]
+      operationId: getMyBusiness
+      summary: Profile of the caller's active business (any staff role)
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Business profile. `ETag` is the profile version.
+          headers:
+            ETag: { schema: { type: string } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BusinessProfile' }
+              examples:
+                default: { $ref: '#/components/examples/BusinessProfile' }
+        '401': { $ref: '../shared/common.openapi.yaml#/components/responses/Unauthorized' }
+        '403': { $ref: '../shared/common.openapi.yaml#/components/responses/Forbidden' }
+    put:
+      tags: [business]
+      operationId: updateMyBusiness
+      summary: Update permitted profile details (OWNER, MANAGER)
+      description: Join slug and status are changed through their own endpoints (OWNER only). A name change also updates the business label in Identity (asynchronously, via the identity-operations log).
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '../shared/common.openapi.yaml#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateBusinessRequest' }
+            examples:
+              default:
+                value:
+                  name: Coffee House
+                  description: Neighbourhood café
+                  phone: '+918041234567'
+                  address: { line1: 12 Example Road, city: Bengaluru, state: Karnataka, postalCode: '560001', country: IN }
+                  logoUrl: null
+                  operatingHours: 'Mon–Sun 7:00–22:00'
+      responses:
+        '200':
+          description: Updated profile.
+          headers:
+            ETag: { schema: { type: string } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BusinessProfile' }
+              examples:
+                default: { $ref: '#/components/examples/BusinessProfile' }
+        '400': { $ref: '../shared/common.openapi.yaml#/components/responses/BadRequest' }
+        '401': { $ref: '../shared/common.openapi.yaml#/components/responses/Unauthorized' }
+        '403': { $ref: '../shared/common.openapi.yaml#/components/responses/Forbidden' }
+        '412':
+          description: PRECONDITION_FAILED — If-Match does not match the current version.
+          content: { application/problem+json: { schema: { $ref: '../shared/common.openapi.yaml#/components/schemas/ProblemDetails' } } }
+
+  /api/v1/businesses/me/join-slug:
+    patch:
+      tags: [business]
+      operationId: changeJoinSlug
+      summary: Change the public join slug (OWNER). The previous QR code stops working.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '../shared/common.openapi.yaml#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/JoinSlugRequest' }
+            examples:
+              default: { value: { joinSlug: coffee-house-indiranagar } }
+      responses:
+        '200':
+          description: Updated profile.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BusinessProfile' }
+              examples:
+                default: { $ref: '#/components/examples/BusinessProfile' }
+        '400': { $ref: '../shared/common.openapi.yaml#/components/responses/BadRequest' }
+        '401': { $ref: '../shared/common.openapi.yaml#/components/responses/Unauthorized' }
+        '403': { $ref: '../shared/common.openapi.yaml#/components/responses/Forbidden' }
+        '409':
+          description: JOIN_SLUG_TAKEN.
+          content: { application/problem+json: { schema: { $ref: '../shared/common.openapi.yaml#/components/schemas/ProblemDetails' } } }
+        '412':
+          description: PRECONDITION_FAILED.
+          content: { application/problem+json: { schema: { $ref: '../shared/common.openapi.yaml#/components/schemas/ProblemDetails' } } }
+
+  /api/v1/businesses/me/status:
+    patch:
+      tags: [business]
+      operationId: changeBusinessStatus
+      summary: '[Proposed addition] Activate or deactivate the business (OWNER) — ADR-011 §3 "business status"'
+      description: INACTIVE businesses no longer resolve publicly and do not accept new customer memberships (Customer returns 422 BUSINESS_NOT_ACCEPTING_MEMBERS). Staff can still log in.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '../shared/common.openapi.yaml#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/BusinessStatusRequest' }
+            examples:
+              default: { value: { status: INACTIVE } }
+      responses:
+        '200':
+          description: Updated profile.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BusinessProfile' }
+              examples:
+                default: { $ref: '#/components/examples/BusinessProfile' }
+        '400': { $ref: '../shared/common.openapi.yaml#/components/responses/BadRequest' }
+        '401': { $ref: '../shared/common.openapi.yaml#/components/responses/Unauthorized' }
+        '403': { $ref: '../shared/common.openapi.yaml#/components/responses/Forbidden' }
+        '412':
+          description: PRECONDITION_FAILED.
+          content: { application/problem+json: { schema: { $ref: '../shared/common.openapi.yaml#/components/schemas/ProblemDetails' } } }
+
+  /api/v1/businesses/me/qr:
+    get:
+      tags: [business]
+      operationId: getJoinLink
+      summary: Public join URL for the QR code (any staff role). The QR payload is this URL only.
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Join URL.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/JoinLink' }
+              examples:
+                default: { value: { joinUrl: 'http://localhost:5174/join/coffee-house' } }
+        '401': { $ref: '../shared/common.openapi.yaml#/components/responses/Unauthorized' }
+        '403': { $ref: '../shared/common.openapi.yaml#/components/responses/Forbidden' }
+
+  /api/v1/staff:
+    get:
+      tags: [staff]
+      operationId: listStaff
+      summary: Staff directory of the active business (OWNER, MANAGER)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '../shared/common.openapi.yaml#/components/parameters/Page'
+        - $ref: '../shared/common.openapi.yaml#/components/parameters/Size'
+        - { name: status, in: query, required: false, schema: { $ref: '#/components/schemas/StaffStatus' } }
+      responses:
+        '200':
+          description: Page of staff.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StaffPage' }
+              examples:
+                default:
+                  value:
+                    items: [ { staffId: a3b4c5d6-e7f8-4091-8a2b-3c4d5e6f7081, userId: 708192a3-b4c5-4d6e-8f70-8192a3b4c5d6, displayName: Ravi K, email: barista@example.com, role: STAFF, status: ACTIVE, rolePending: null, version: 3 } ]
+                    page: 0
+                    size: 20
+                    totalElements: 1
+                    totalPages: 1
+        '401': { $ref: '../shared/common.openapi.yaml#/components/responses/Unauthorized' }
+        '403': { $ref: '../shared/common.openapi.yaml#/components/responses/Forbidden' }
+    post:
+      tags: [staff]
+      operationId: addStaff
+      summary: Add a staff member (OWNER — MANAGER or STAFF; MANAGER — STAFF only). Asynchronous provisioning.
+      description: Creates the directory entry (PENDING_PROVISIONING) and queues the Identity provisioning operation. When the identity already exists and is ACTIVE (multi-business staff) no activation code is needed.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '../shared/common.openapi.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AddStaffRequest' }
+            examples:
+              default: { value: { email: barista@example.com, displayName: Ravi K, role: STAFF } }
+      responses:
+        '202':
+          description: Accepted.
+          headers:
+            Location: { schema: { type: string } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StaffMember' }
+              examples:
+                default:
+                  value: { staffId: a3b4c5d6-e7f8-4091-8a2b-3c4d5e6f7081, userId: null, displayName: Ravi K, email: barista@example.com, role: STAFF, status: PENDING_PROVISIONING, rolePending: null, version: 1 }
+        '400': { $ref: '../shared/common.openapi.yaml#/components/responses/BadRequest' }
+        '401': { $ref: '../shared/common.openapi.yaml#/components/responses/Unauthorized' }
+        '403': { $ref: '../shared/common.openapi.yaml#/components/responses/Forbidden' }
+        '409':
+          description: STAFF_ALREADY_EXISTS (this email is already in the directory) or IDEMPOTENCY_KEY_IN_PROGRESS.
+          content: { application/problem+json: { schema: { $ref: '../shared/common.openapi.yaml#/components/schemas/ProblemDetails' } } }
+        '422': { $ref: '../shared/common.openapi.yaml#/components/responses/UnprocessableContent' }
+
+  /api/v1/staff/{staffId}:
+    get:
+      tags: [staff]
+      operationId: getStaff
+      summary: One staff member (OWNER, MANAGER); used to poll provisioning status
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/StaffId'
+      responses:
+        '200':
+          description: Staff member. `ETag` is its version.
+          headers:
+            ETag: { schema: { type: string } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StaffMember' }
+              examples:
+                default: { $ref: '#/components/examples/StaffMember' }
+        '401': { $ref: '../shared/common.openapi.yaml#/components/responses/Unauthorized' }
+        '403': { $ref: '../shared/common.openapi.yaml#/components/responses/Forbidden' }
+        '404': { $ref: '../shared/common.openapi.yaml#/components/responses/NotFound' }
+
+  /api/v1/staff/{staffId}/activation-code:
+    post:
+      tags: [staff]
+      operationId: issueActivationCode
+      summary: Issue a one-time activation code, shown once (OWNER; MANAGER for STAFF targets)
+      description: Only while the staff member is PENDING_ACTIVATION. Each call invalidates earlier codes. The code is never stored by Business.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/StaffId'
+      responses:
+        '200':
+          description: Activation code (72 h).
+          headers:
+            Cache-Control: { schema: { type: string, const: no-store } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ActivationCode' }
+              examples:
+                default: { value: { activationCode: 'K7Q2M-9XPLW', expiresAt: '2026-12-01T10:00:00Z' } }
+        '401': { $ref: '../shared/common.openapi.yaml#/components/responses/Unauthorized' }
+        '403': { $ref: '../shared/common.openapi.yaml#/components/responses/Forbidden' }
+        '404': { $ref: '../shared/common.openapi.yaml#/components/responses/NotFound' }
+        '409':
+          description: STAFF_NOT_PENDING_ACTIVATION.
+          content: { application/problem+json: { schema: { $ref: '../shared/common.openapi.yaml#/components/schemas/ProblemDetails' } } }
+        '503':
+          description: IDENTITY_UNAVAILABLE (retryable).
+          content: { application/problem+json: { schema: { $ref: '../shared/common.openapi.yaml#/components/schemas/ProblemDetails' } } }
+
+  /api/v1/staff/{staffId}/role:
+    patch:
+      tags: [staff]
+      operationId: changeStaffRole
+      summary: Change role (OWNER only; between MANAGER and STAFF). Asynchronous; shown as rolePending until Identity confirms.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/StaffId'
+        - $ref: '../shared/common.openapi.yaml#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ChangeRoleRequest' }
+            examples:
+              default: { value: { role: MANAGER } }
+      responses:
+        '202':
+          description: Accepted.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StaffMember' }
+              examples:
+                default:
+                  value: { staffId: a3b4c5d6-e7f8-4091-8a2b-3c4d5e6f7081, userId: 708192a3-b4c5-4d6e-8f70-8192a3b4c5d6, displayName: Ravi K, email: barista@example.com, role: STAFF, status: ACTIVE, rolePending: MANAGER, version: 4 }
+        '400': { $ref: '../shared/common.openapi.yaml#/components/responses/BadRequest' }
+        '401': { $ref: '../shared/common.openapi.yaml#/components/responses/Unauthorized' }
+        '403': { $ref: '../shared/common.openapi.yaml#/components/responses/Forbidden' }
+        '404': { $ref: '../shared/common.openapi.yaml#/components/responses/NotFound' }
+        '409':
+          description: OWNER_ROLE_IMMUTABLE or ROLE_CHANGE_PENDING.
+          content: { application/problem+json: { schema: { $ref: '../shared/common.openapi.yaml#/components/schemas/ProblemDetails' } } }
+        '412':
+          description: PRECONDITION_FAILED.
+          content: { application/problem+json: { schema: { $ref: '../shared/common.openapi.yaml#/components/schemas/ProblemDetails' } } }
+
+  /api/v1/staff/{staffId}/suspend:
+    post:
+      tags: [staff]
+      operationId: suspendStaff
+      summary: Revoke a staff member's access (OWNER; MANAGER for STAFF targets). Sessions for this business are revoked.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/StaffId'
+      responses:
+        '202':
+          description: Accepted.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StaffMember' }
+              examples:
+                default: { $ref: '#/components/examples/StaffMember' }
+        '401': { $ref: '../shared/common.openapi.yaml#/components/responses/Unauthorized' }
+        '403': { $ref: '../shared/common.openapi.yaml#/components/responses/Forbidden' }
+        '404': { $ref: '../shared/common.openapi.yaml#/components/responses/NotFound' }
+        '409':
+          description: OWNER_CANNOT_BE_SUSPENDED or STAFF_NOT_ACTIVE.
+          content: { application/problem+json: { schema: { $ref: '../shared/common.openapi.yaml#/components/schemas/ProblemDetails' } } }
+
+  /api/v1/staff/{staffId}/reactivate:
+    post:
+      tags: [staff]
+      operationId: reactivateStaff
+      summary: Restore a suspended staff member (OWNER; MANAGER for STAFF targets)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/StaffId'
+      responses:
+        '202':
+          description: Accepted.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StaffMember' }
+              examples:
+                default: { $ref: '#/components/examples/StaffMember' }
+        '401': { $ref: '../shared/common.openapi.yaml#/components/responses/Unauthorized' }
+        '403': { $ref: '../shared/common.openapi.yaml#/components/responses/Forbidden' }
+        '404': { $ref: '../shared/common.openapi.yaml#/components/responses/NotFound' }
+        '409':
+          description: STAFF_NOT_SUSPENDED.
+          content: { application/problem+json: { schema: { $ref: '../shared/common.openapi.yaml#/components/schemas/ProblemDetails' } } }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Business-scoped staff access token (business_id claim + one role).
+  parameters:
+    JoinSlug:
+      name: joinSlug
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/JoinSlug' }
+    StaffId:
+      name: staffId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+  schemas:
+    JoinSlug:
+      type: string
+      pattern: '^[a-z0-9](?:[a-z0-9-]{1,58}[a-z0-9])$'
+      description: Lowercase letters, digits and hyphens; 3–60 characters; no leading/trailing hyphen.
+    BusinessStatus:
+      type: string
+      enum: [PENDING_ACTIVATION, ACTIVE, INACTIVE, REGISTRATION_FAILED]
+    StaffRole:
+      type: string
+      enum: [OWNER, MANAGER, STAFF]
+    StaffStatus:
+      type: string
+      enum: [PENDING_PROVISIONING, PENDING_ACTIVATION, ACTIVE, SUSPENDED, PROVISIONING_FAILED]
+    Address:
+      type: object
+      required: [line1, city, country]
+      additionalProperties: false
+      properties:
+        line1: { type: string, minLength: 1, maxLength: 200 }
+        line2: { type: ['string', 'null'], maxLength: 200 }
+        city: { type: string, minLength: 1, maxLength: 100 }
+        state: { type: ['string', 'null'], maxLength: 100 }
+        postalCode: { type: ['string', 'null'], maxLength: 20 }
+        country: { type: string, pattern: '^[A-Z]{2}$', description: ISO 3166-1 alpha-2 }
+    RegisterBusinessRequest:
+      type: object
+      required: [registrationTicket, businessName]
+      additionalProperties: false
+      properties:
+        registrationTicket: { type: string, minLength: 1 }
+        businessName: { type: string, minLength: 2, maxLength: 120 }
+        description: { type: ['string', 'null'], maxLength: 500 }
+        phone: { type: ['string', 'null'], pattern: '^\+[1-9][0-9]{7,14}$' }
+        address: { oneOf: [ { $ref: '#/components/schemas/Address' }, { type: 'null' } ] }
+    RegistrationStatus:
+      type: object
+      required: [registrationId, status, businessId, failureCode]
+      properties:
+        registrationId: { type: string, format: uuid }
+        status: { type: string, enum: [IN_PROGRESS, COMPLETED, FAILED] }
+        businessId: { type: ['string', 'null'], format: uuid }
+        failureCode: { type: ['string', 'null'], pattern: '^[A-Z][A-Z0-9_]*$' }
+    PublicBusiness:
+      type: object
+      required: [businessId, name, logoUrl, joinSlug, status]
+      additionalProperties: false
+      properties:
+        businessId: { type: string, format: uuid }
+        name: { type: string }
+        logoUrl: { type: ['string', 'null'], format: uri }
+        joinSlug: { $ref: '#/components/schemas/JoinSlug' }
+        status: { type: string, const: ACTIVE }
+    BusinessProfile:
+      type: object
+      required: [businessId, businessCode, name, joinSlug, status, version]
+      properties:
+        businessId: { type: string, format: uuid }
+        businessCode: { type: string, pattern: '^CAF-[0-9]{5,}$' }
+        name: { type: string }
+        description: { type: ['string', 'null'] }
+        phone: { type: ['string', 'null'] }
+        address: { oneOf: [ { $ref: '#/components/schemas/Address' }, { type: 'null' } ] }
+        logoUrl: { type: ['string', 'null'], format: uri }
+        operatingHours: { type: ['string', 'null'] }
+        joinSlug: { $ref: '#/components/schemas/JoinSlug' }
+        status: { $ref: '#/components/schemas/BusinessStatus' }
+        version: { type: integer, minimum: 1 }
+    UpdateBusinessRequest:
+      type: object
+      required: [name]
+      additionalProperties: false
+      properties:
+        name: { type: string, minLength: 2, maxLength: 120 }
+        description: { type: ['string', 'null'], maxLength: 500 }
+        phone: { type: ['string', 'null'], pattern: '^\+[1-9][0-9]{7,14}$' }
+        address: { oneOf: [ { $ref: '#/components/schemas/Address' }, { type: 'null' } ] }
+        logoUrl: { type: ['string', 'null'], format: uri, maxLength: 500 }
+        operatingHours: { type: ['string', 'null'], maxLength: 300 }
+    JoinSlugRequest:
+      type: object
+      required: [joinSlug]
+      additionalProperties: false
+      properties:
+        joinSlug: { $ref: '#/components/schemas/JoinSlug' }
+    BusinessStatusRequest:
+      type: object
+      required: [status]
+      additionalProperties: false
+      properties:
+        status: { type: string, enum: [ACTIVE, INACTIVE] }
+    JoinLink:
+      type: object
+      required: [joinUrl]
+      properties:
+        joinUrl: { type: string, format: uri }
+    StaffMember:
+      type: object
+      required: [staffId, userId, displayName, email, role, status, rolePending, version]
+      properties:
+        staffId: { type: string, format: uuid }
+        userId: { type: ['string', 'null'], format: uuid }
+        displayName: { type: string }
+        email: { type: string, format: email }
+        role: { $ref: '#/components/schemas/StaffRole' }
+        status: { $ref: '#/components/schemas/StaffStatus' }
+        rolePending: { oneOf: [ { type: string, enum: [MANAGER, STAFF] }, { type: 'null' } ] }
+        version: { type: integer, minimum: 1 }
+    StaffPage:
+      allOf:
+        - $ref: '../shared/common.openapi.yaml#/components/schemas/PageMetadata'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/StaffMember' }
+    AddStaffRequest:
+      type: object
+      required: [email, displayName, role]
+      additionalProperties: false
+      properties:
+        email: { type: string, format: email, maxLength: 254 }
+        displayName: { type: string, minLength: 1, maxLength: 120 }
+        role: { type: string, enum: [MANAGER, STAFF] }
+    ChangeRoleRequest:
+      type: object
+      required: [role]
+      additionalProperties: false
+      properties:
+        role: { type: string, enum: [MANAGER, STAFF] }
+    ActivationCode:
+      type: object
+      required: [activationCode, expiresAt]
+      properties:
+        activationCode: { type: string }
+        expiresAt: { type: string, format: date-time }
+  examples:
+    RegistrationCompleted:
+      value: { registrationId: 5e6f7081-92a3-4b4c-8d5e-6f708192a3b4, status: COMPLETED, businessId: 1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f, failureCode: null }
+    RegistrationInProgress:
+      value: { registrationId: 5e6f7081-92a3-4b4c-8d5e-6f708192a3b4, status: IN_PROGRESS, businessId: 1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f, failureCode: null }
+    BusinessProfile:
+      value:
+        businessId: 1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f
+        businessCode: CAF-10001
+        name: Coffee House
+        description: Neighbourhood café
+        phone: '+918041234567'
+        address: { line1: 12 Example Road, line2: null, city: Bengaluru, state: Karnataka, postalCode: '560001', country: IN }
+        logoUrl: null
+        operatingHours: 'Mon–Sun 7:00–22:00'
+        joinSlug: coffee-house
+        status: ACTIVE
+        version: 3
+    StaffMember:
+      value: { staffId: a3b4c5d6-e7f8-4091-8a2b-3c4d5e6f7081, userId: 708192a3-b4c5-4d6e-8f70-8192a3b4c5d6, displayName: Ravi K, email: barista@example.com, role: STAFF, status: ACTIVE, rolePending: null, version: 3 }

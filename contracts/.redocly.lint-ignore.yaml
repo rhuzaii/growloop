@@ -1,0 +1,5 @@
+# Reviewed, occurrence-specific lint exceptions (never whole rules).
+# JWKS is a public, unauthenticated read of signing keys: it has no client-error responses by design.
+identity/openapi.yaml:
+  operation-4xx-response:
+    - '#/paths/~1.well-known~1jwks.json/get/responses'

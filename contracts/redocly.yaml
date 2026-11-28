@@ -1,6 +1,9 @@
 # OpenAPI lint configuration. Service documents (contracts/<service>/openapi.yaml) are added to `apis` per phase (OI-5).
 extends:
   - recommended
+rules:
+  info-license: off            # proprietary API
+  no-server-example.com: off   # local development servers are intentional
 apis:
   shared-components:
     root: shared/common.openapi.yaml
@@ -10,4 +13,9 @@ apis:
       operation-4xx-response: off
       security-defined: off
       no-unused-components: off
-      info-license: off
+  identity:
+    root: identity/openapi.yaml
+  business:
+    root: business/openapi.yaml
+  customer:
+    root: customer/openapi.yaml
