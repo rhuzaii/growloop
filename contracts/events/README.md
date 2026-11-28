@@ -9,6 +9,8 @@ Per-event payload schemas: `<domain>/<EventType>.v<N>.schema.json`, with example
 |---|---|---|---|---|---|---|
 | `growloop.customer.events.v1` | customer-service | `customerId` | 1 / 6 | **unbounded** (`retention.ms=-1`, ADR-006 projection rebuild) | `CustomerRegistered` v1 (Phase 2) | purchase-service-v1, loyalty-service-v1, rewards-service-v1 (customer-link projections) |
 | `growloop.customer.events.v1.dlt` | customer-service | as source | 1 / 6 | 14 days | poison messages from any consumer group, with failure headers | operators |
+| `growloop.purchase.events.v1` | purchase-service | `customerId` | 1 / 6 | 14 days | `PurchaseCreated` v1, `PurchaseCancelled` v1 (Phase 3) | none in Phase 3; loyalty-service-v1 and customer-service-v1 from Phase 4 |
+| `growloop.purchase.events.v1.dlt` | purchase-service | as source | 1 / 6 | 14 days | poison messages from any consumer group, with failure headers | operators |
 
 **Topic ownership.** The producing service declares its topic and DLT, and the topics are created idempotently at startup by Spring Kafka `KafkaAdmin`. Broker-side auto-creation is disabled. The topic is never created by a consumer.
 

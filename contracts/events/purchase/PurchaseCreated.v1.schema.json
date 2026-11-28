@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contracts.growloop.example/events/purchase/PurchaseCreated.v1.schema.json",
+  "title": "PurchaseCreated v1 payload",
+  "description": "A purchase was recorded and committed (05 §3, ADR-010, ADR-011). Topic growloop.purchase.events.v1, key = customerId, producer purchase-service (transactional outbox), aggregateType Purchase, aggregateId = purchaseId, envelope businessId = payload.businessId. A fact, not a command: Loyalty alone decides eligibility (no eligibleForLoyalty). IDs, amounts and statuses only: no description, items or personal data.",
+  "type": "object",
+  "required": [
+    "purchaseId",
+    "customerId",
+    "businessId",
+    "amount",
+    "currency",
+    "status",
+    "purchasedAt",
+    "recordedBy"
+  ],
+  "properties": {
+    "purchaseId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "customerId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Identity sub of the customer; also the Kafka key."
+    },
+    "businessId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "amount": {
+      "type": "string",
+      "pattern": "^(0\\.(0[1-9]|[1-9][0-9])|[1-9][0-9]{0,9}\\.[0-9]{2})$",
+      "description": "Exactly two decimals, > 0.00 (ADR-010 §1)."
+    },
+    "currency": {
+      "type": "string",
+      "const": "INR"
+    },
+    "status": {
+      "type": "string",
+      "const": "COMPLETED"
+    },
+    "purchasedAt": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "Z$",
+      "description": "Server time of the purchase (UTC); Loyalty applies the program version effective at this instant."
+    },
+    "recordedBy": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Identity user ID of the staff member."
+    }
+  },
+  "additionalProperties": true
+}

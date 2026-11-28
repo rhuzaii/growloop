@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contracts.growloop.example/events/purchase/PurchaseCancelled.v1.schema.json",
+  "title": "PurchaseCancelled v1 payload",
+  "description": "A COMPLETED purchase was cancelled in full by an OWNER or MANAGER (05 §3, ADR-010 §5). The single cancellation event (PurchaseReversed is not used). Topic growloop.purchase.events.v1, key = customerId (ordered after the purchase's PurchaseCreated), producer purchase-service (transactional outbox), aggregateType Purchase, aggregateId = purchaseId. The free-text cancellation note is never included.",
+  "type": "object",
+  "required": ["purchaseId", "customerId", "businessId", "reasonCode", "cancelledAt", "cancelledBy"],
+  "properties": {
+    "purchaseId": { "type": "string", "format": "uuid" },
+    "customerId": { "type": "string", "format": "uuid" },
+    "businessId": { "type": "string", "format": "uuid" },
+    "reasonCode": { "type": "string", "enum": ["ENTERED_IN_ERROR", "CUSTOMER_RETURNED", "DUPLICATE", "OTHER"] },
+    "cancelledAt": { "type": "string", "format": "date-time", "pattern": "Z$" },
+    "cancelledBy": { "type": "string", "format": "uuid", "description": "Identity user ID of the OWNER or MANAGER." }
+  },
+  "additionalProperties": true
+}

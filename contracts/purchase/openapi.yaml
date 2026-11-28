@@ -1,0 +1,461 @@
+openapi: 3.1.1
+info:
+  title: GrowLoop Purchase Service
+  version: 1.0.0
+  description: |
+    Owner: Person B. Source of truth for purchase transactions. Transcribes 04 §7 for Phase 3
+    (ADR-006, ADR-010 §1 and §5, ADR-011 §1, §3, §5 and §7). Loyalty is not calculated here.
+
+    **Tenant scope.** Staff operations take the business **only** from the access token's `business_id` claim and the
+    acting staff member only from `sub`. No request body or query carries a `businessId` for staff operations; an
+    unknown field in a body is rejected (`additionalProperties: false`). Customer operations take the customer only
+    from `sub`; their optional `businessId` query parameter is a selection checked against the local customer-link
+    projection, never an authorization input (ADR-006).
+
+    **Customer validation.** A purchase is accepted only when Purchase's local projection
+    `customer_business_links` holds an `ACTIVE` link for `(customerId, token business)`. A missing link returns
+    `409 CUSTOMER_LINK_PENDING` (retryable, `Retry-After: 2`) — also for a customer of another café, so nothing leaks
+    across tenants. Purchase never calls Customer Service and never reads its database.
+
+    **Roles (ADR-011 §3).**
+
+    | Operation | OWNER | MANAGER | STAFF | CUSTOMER |
+    |---|:-:|:-:|:-:|:-:|
+    | Record purchase | yes | yes | yes | no |
+    | Purchase details | yes | yes | yes (own business) | own purchases only |
+    | Business purchase list | all | all | today's purchases, or one customer's purchases when `customerId` is given | no |
+    | Cancel purchase | yes | yes | **no** | no |
+    | Own purchase history | no | no | no | yes |
+
+    **Idempotency (ADR-011 §1).** Required on `POST /purchases` and `POST /purchases/{purchaseId}/cancel`.
+    Scope = (purchase-service, token `business_id`, method + route template, key). Fingerprint = SHA-256 of the
+    canonical JSON body plus path parameters. Records are kept 24 hours.
+
+    | Situation | Response |
+    |---|---|
+    | Same key, same body, completed | the stored status and body, header `Idempotent-Replayed: true` |
+    | Same key while the first request is still running | `409 IDEMPOTENCY_KEY_IN_PROGRESS` (`retryable: true`) |
+    | Same key, different body | `422 IDEMPOTENCY_KEY_REUSED` |
+    | Retryable outcome (`5xx`, `409 CUSTOMER_LINK_PENDING`, `429`) | not stored — a retry with the same key runs again |
+    | Final outcome (`2xx`, non-retryable `4xx`) | stored |
+
+    The idempotency record, the purchase (or cancellation), the audit entry and the outbox event are written in one
+    database transaction; a unique constraint on (scope, key) makes concurrent duplicates impossible.
+
+    **Cancellation (ADR-010 §5).** `COMPLETED → CANCELLED`, one way, full amount only (partial refunds are out of the
+    MVP; record a new, correct purchase instead). The original purchase row is preserved — status, `cancelledAt`,
+    `cancelledBy`, `cancelReasonCode` and `cancelNote` are added; nothing is deleted. Emits `PurchaseCancelled`.
+
+    **Events.** `PurchaseCreated` v1 and `PurchaseCancelled` v1 on `growloop.purchase.events.v1`, key = `customerId`,
+    published through the transactional outbox (schemas in `contracts/events/purchase/`).
+servers:
+  - url: http://localhost:8080
+    description: Local Gateway
+tags:
+  - name: purchases
+    description: Business users record, list, view and cancel purchases of the active business.
+  - name: customer
+    description: A customer's own purchase history.
+paths:
+  /api/v1/purchases:
+    post:
+      tags: [purchases]
+      operationId: createPurchase
+      summary: Record a purchase for a customer of the active business (OWNER, MANAGER, STAFF)
+      description: |
+        Validation (ADR-010 §1): `0.00 < amount ≤ PURCHASE_MAX_AMOUNT` (default 1,000,000.00); exactly two fraction
+        digits are allowed and more is a `400` (never rounded); currency `INR` only; at least one of `items` or
+        `description`; when `items` are present, the sum of `quantity × unitPrice` must equal `amount` exactly.
+        `purchasedAt` and `recordedBy` are set by the server. Response `201` is also the stored idempotent result.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '../shared/common.openapi.yaml#/components/parameters/IdempotencyKey'
+        - $ref: '../shared/common.openapi.yaml#/components/parameters/CorrelationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreatePurchaseRequest' }
+            examples:
+              withItems:
+                summary: Items that add up to the amount
+                value:
+                  customerId: 0b9a7f43-2c1d-4e8a-b6f5-7d3e2a1c9b08
+                  currency: INR
+                  amount: '250.00'
+                  description: Cappuccino and brownie
+                  items:
+                    - { name: Cappuccino, quantity: 1, unitPrice: '150.00' }
+                    - { name: Brownie, quantity: 1, unitPrice: '100.00' }
+              descriptionOnly:
+                summary: Amount and a short description, no items
+                value: { customerId: 0b9a7f43-2c1d-4e8a-b6f5-7d3e2a1c9b08, currency: INR, amount: '180.50', description: Cold coffee }
+      responses:
+        '201':
+          description: Purchase recorded (status COMPLETED).
+          headers:
+            Location: { description: '/api/v1/purchases/{purchaseId}', schema: { type: string } }
+            Idempotent-Replayed: { $ref: '../shared/common.openapi.yaml#/components/headers/IdempotentReplayed' }
+            X-Correlation-Id: { $ref: '../shared/common.openapi.yaml#/components/headers/CorrelationId' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Purchase' }
+              examples:
+                default: { $ref: '#/components/examples/CompletedPurchase' }
+        '400':
+          description: VALIDATION_ERROR (missing field, amount ≤ 0, more than two decimals, neither items nor description, quantity out of range) or IDEMPOTENCY_KEY_REQUIRED.
+          content:
+            application/problem+json:
+              schema: { $ref: '../shared/common.openapi.yaml#/components/schemas/ProblemDetails' }
+              examples:
+                tooManyDecimals:
+                  value: { type: 'https://growloop.example/problems/validation-error', title: Validation failed, status: 400, detail: One or more fields are invalid., instance: /api/v1/purchases, code: VALIDATION_ERROR, correlationId: 6f1e2d3c-4b5a-4968-8776-655443322110, retryable: false, fieldErrors: [ { field: amount, message: must have at most two decimal places } ] }
+        '401': { $ref: '../shared/common.openapi.yaml#/components/responses/Unauthorized' }
+        '403':
+          description: ACCESS_DENIED (customer or service token, or a staff token without an active business).
+          content: { application/problem+json: { schema: { $ref: '../shared/common.openapi.yaml#/components/schemas/ProblemDetails' } } }
+        '409':
+          description: |
+            CUSTOMER_LINK_PENDING (`retryable: true`, `Retry-After: 2`; no ACTIVE link for this customer in the token's
+            business — a just-registered customer, or a customer of another café; not stored for idempotency, retry with
+            the same key) or IDEMPOTENCY_KEY_IN_PROGRESS (`retryable: true`).
+          headers:
+            Retry-After: { $ref: '../shared/common.openapi.yaml#/components/headers/RetryAfter' }
+          content:
+            application/problem+json:
+              schema: { $ref: '../shared/common.openapi.yaml#/components/schemas/ProblemDetails' }
+              examples:
+                linkPending:
+                  value: { type: 'https://growloop.example/problems/customer-link-pending', title: Customer link pending, status: 409, detail: The customer is not yet available in this café. Retry shortly., instance: /api/v1/purchases, code: CUSTOMER_LINK_PENDING, correlationId: 6f1e2d3c-4b5a-4968-8776-655443322110, retryable: true }
+        '422':
+          description: UNSUPPORTED_CURRENCY, AMOUNT_TOO_LARGE, ITEM_TOTAL_MISMATCH, CUSTOMER_MEMBERSHIP_NOT_ACTIVE (the link exists but is not ACTIVE) or IDEMPOTENCY_KEY_REUSED.
+          content:
+            application/problem+json:
+              schema: { $ref: '../shared/common.openapi.yaml#/components/schemas/ProblemDetails' }
+              examples:
+                itemTotalMismatch:
+                  value: { type: 'https://growloop.example/problems/item-total-mismatch', title: Items do not add up, status: 422, detail: The item totals (240.00) do not equal the amount (250.00)., instance: /api/v1/purchases, code: ITEM_TOTAL_MISMATCH, correlationId: 6f1e2d3c-4b5a-4968-8776-655443322110, retryable: false }
+                keyReused:
+                  value: { type: 'https://growloop.example/problems/idempotency-key-reused', title: Idempotency key reused, status: 422, detail: This Idempotency-Key was already used with a different request., instance: /api/v1/purchases, code: IDEMPOTENCY_KEY_REUSED, correlationId: 6f1e2d3c-4b5a-4968-8776-655443322110, retryable: false }
+        '429': { $ref: '../shared/common.openapi.yaml#/components/responses/TooManyRequests' }
+        '500': { $ref: '../shared/common.openapi.yaml#/components/responses/InternalError' }
+    get:
+      tags: [purchases]
+      operationId: listPurchases
+      summary: Purchases of the active business (OWNER, MANAGER all; STAFF limited)
+      description: |
+        Filters combine with AND. `from` is inclusive and `to` exclusive (UTC instants); `from` must be before `to`.
+        **STAFF without `customerId`** see only today's purchases: the server intersects the requested range with the
+        current calendar day in the business time zone (Asia/Kolkata in the MVP). STAFF with `customerId` see that
+        customer's purchases (the customer opened via search). The business always comes from the token.
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: customerId, in: query, required: false, schema: { type: string, format: uuid } }
+        - { name: status, in: query, required: false, schema: { $ref: '#/components/schemas/PurchaseStatus' } }
+        - { name: from, in: query, required: false, description: Inclusive lower bound on purchasedAt (UTC)., schema: { type: string, format: date-time } }
+        - { name: to, in: query, required: false, description: Exclusive upper bound on purchasedAt (UTC)., schema: { type: string, format: date-time } }
+        - $ref: '../shared/common.openapi.yaml#/components/parameters/Page'
+        - $ref: '../shared/common.openapi.yaml#/components/parameters/Size'
+        - name: sort
+          in: query
+          required: false
+          schema: { type: string, enum: ['purchasedAt,desc', 'purchasedAt,asc', 'amount,desc', 'amount,asc'], default: 'purchasedAt,desc' }
+      responses:
+        '200':
+          description: Page of purchases (newest first by default; ties broken by purchaseId).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PurchasePage' }
+              examples:
+                default:
+                  value:
+                    items: [ { purchaseId: 9d8c7b6a-5f4e-4d3c-8b2a-190817263544, customerId: 0b9a7f43-2c1d-4e8a-b6f5-7d3e2a1c9b08, businessId: 1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f, amount: '250.00', currency: INR, description: Cappuccino and brownie, items: [ { name: Cappuccino, quantity: 1, unitPrice: '150.00', lineTotal: '150.00' }, { name: Brownie, quantity: 1, unitPrice: '100.00', lineTotal: '100.00' } ], status: COMPLETED, purchasedAt: '2026-11-28T10:15:00Z', recordedBy: 708192a3-b4c5-4d6e-8f70-8192a3b4c5d6, cancelledAt: null, cancelledBy: null, cancelReasonCode: null, cancelNote: null } ]
+                    page: 0
+                    size: 20
+                    totalElements: 1
+                    totalPages: 1
+        '400':
+          description: VALIDATION_ERROR (bad UUID, `from` not before `to`, unknown sort, size > 100).
+          content: { application/problem+json: { schema: { $ref: '../shared/common.openapi.yaml#/components/schemas/ProblemDetails' } } }
+        '401': { $ref: '../shared/common.openapi.yaml#/components/responses/Unauthorized' }
+        '403': { $ref: '../shared/common.openapi.yaml#/components/responses/Forbidden' }
+
+  /api/v1/purchases/{purchaseId}:
+    get:
+      tags: [purchases, customer]
+      operationId: getPurchase
+      summary: One purchase (business users of the same business, or the customer who made it)
+      description: A purchase of another business, or another customer's purchase, is `404 PURCHASE_NOT_FOUND` (never 403, so existence is not revealed).
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: purchaseId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: The purchase.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Purchase' }
+              examples:
+                completed: { $ref: '#/components/examples/CompletedPurchase' }
+                cancelled: { $ref: '#/components/examples/CancelledPurchase' }
+        '400': { $ref: '../shared/common.openapi.yaml#/components/responses/BadRequest' }
+        '401': { $ref: '../shared/common.openapi.yaml#/components/responses/Unauthorized' }
+        '403': { $ref: '../shared/common.openapi.yaml#/components/responses/Forbidden' }
+        '404':
+          description: PURCHASE_NOT_FOUND.
+          content: { application/problem+json: { schema: { $ref: '../shared/common.openapi.yaml#/components/schemas/ProblemDetails' } } }
+
+  /api/v1/purchases/{purchaseId}/cancel:
+    post:
+      tags: [purchases]
+      operationId: cancelPurchase
+      summary: Cancel a COMPLETED purchase in full (OWNER, MANAGER)
+      description: |
+        Marks the purchase CANCELLED, records who and when, writes an audit entry and a `PurchaseCancelled` outbox event
+        in one transaction. The purchase is never deleted. Concurrent cancellations are serialized on the purchase row:
+        exactly one succeeds; the others get `409 PURCHASE_ALREADY_CANCELLED` (or the replayed `200` when they reuse
+        the winner's Idempotency-Key and body).
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: purchaseId, in: path, required: true, schema: { type: string, format: uuid } }
+        - $ref: '../shared/common.openapi.yaml#/components/parameters/IdempotencyKey'
+        - $ref: '../shared/common.openapi.yaml#/components/parameters/CorrelationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CancelPurchaseRequest' }
+            examples:
+              enteredInError: { value: { reasonCode: ENTERED_IN_ERROR } }
+              other: { value: { reasonCode: OTHER, note: Customer was charged at another counter. } }
+      responses:
+        '200':
+          description: The cancelled purchase.
+          headers:
+            Idempotent-Replayed: { $ref: '../shared/common.openapi.yaml#/components/headers/IdempotentReplayed' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Purchase' }
+              examples:
+                default: { $ref: '#/components/examples/CancelledPurchase' }
+        '400':
+          description: VALIDATION_ERROR (unknown reasonCode; `note` missing or not 5–500 characters for OTHER) or IDEMPOTENCY_KEY_REQUIRED.
+          content: { application/problem+json: { schema: { $ref: '../shared/common.openapi.yaml#/components/schemas/ProblemDetails' } } }
+        '401': { $ref: '../shared/common.openapi.yaml#/components/responses/Unauthorized' }
+        '403':
+          description: ACCESS_DENIED (STAFF role, customer or service token).
+          content: { application/problem+json: { schema: { $ref: '../shared/common.openapi.yaml#/components/schemas/ProblemDetails' } } }
+        '404':
+          description: PURCHASE_NOT_FOUND (unknown, or another business's purchase).
+          content: { application/problem+json: { schema: { $ref: '../shared/common.openapi.yaml#/components/schemas/ProblemDetails' } } }
+        '409':
+          description: 'PURCHASE_ALREADY_CANCELLED (`retryable: false`) or IDEMPOTENCY_KEY_IN_PROGRESS (`retryable: true`).'
+          content:
+            application/problem+json:
+              schema: { $ref: '../shared/common.openapi.yaml#/components/schemas/ProblemDetails' }
+              examples:
+                alreadyCancelled:
+                  value: { type: 'https://growloop.example/problems/purchase-already-cancelled', title: Purchase already cancelled, status: 409, detail: This purchase was already cancelled., instance: /api/v1/purchases/9d8c7b6a-5f4e-4d3c-8b2a-190817263544/cancel, code: PURCHASE_ALREADY_CANCELLED, correlationId: 6f1e2d3c-4b5a-4968-8776-655443322110, retryable: false }
+        '422':
+          description: IDEMPOTENCY_KEY_REUSED.
+          content: { application/problem+json: { schema: { $ref: '../shared/common.openapi.yaml#/components/schemas/ProblemDetails' } } }
+
+  /api/v1/customers/me/purchases:
+    get:
+      tags: [customer]
+      operationId: listMyPurchases
+      summary: The calling customer's purchases at one café (customer token)
+      description: |
+        Routed by the Gateway to Purchase (route 13, before `/api/v1/customers/**`). The customer is `sub`.
+        Café selection (ADR-006): without `businessId`, the customer's single ACTIVE link is used; with several,
+        `400 BUSINESS_CONTEXT_REQUIRED`. A supplied `businessId` must be an ACTIVE link of `sub` in the projection,
+        otherwise `409 CUSTOMER_LINK_PENDING` (the portal shows a loading state and retries). Customers never see
+        another customer's purchases and cannot create or cancel purchases.
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: businessId, in: query, required: false, description: Café selection; checked against the caller's own links., schema: { type: string, format: uuid } }
+        - { name: status, in: query, required: false, schema: { $ref: '#/components/schemas/PurchaseStatus' } }
+        - $ref: '../shared/common.openapi.yaml#/components/parameters/Page'
+        - $ref: '../shared/common.openapi.yaml#/components/parameters/Size'
+      responses:
+        '200':
+          description: Page of the customer's purchases at that café, newest first.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CustomerPurchasePage' }
+              examples:
+                default:
+                  value:
+                    businessId: 1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f
+                    items:
+                      - { purchaseId: 9d8c7b6a-5f4e-4d3c-8b2a-190817263544, purchasedAt: '2026-11-28T10:15:00Z', description: Cappuccino and brownie, items: [ { name: Cappuccino, quantity: 1, unitPrice: '150.00', lineTotal: '150.00' }, { name: Brownie, quantity: 1, unitPrice: '100.00', lineTotal: '100.00' } ], amount: '250.00', currency: INR, status: COMPLETED, cancelledAt: null }
+                    page: 0
+                    size: 20
+                    totalElements: 1
+                    totalPages: 1
+        '400':
+          description: BUSINESS_CONTEXT_REQUIRED (several cafés and no `businessId`) or VALIDATION_ERROR.
+          content: { application/problem+json: { schema: { $ref: '../shared/common.openapi.yaml#/components/schemas/ProblemDetails' } } }
+        '401': { $ref: '../shared/common.openapi.yaml#/components/responses/Unauthorized' }
+        '403':
+          description: ACCESS_DENIED (not a customer token).
+          content: { application/problem+json: { schema: { $ref: '../shared/common.openapi.yaml#/components/schemas/ProblemDetails' } } }
+        '409':
+          description: 'CUSTOMER_LINK_PENDING (`retryable: true`, `Retry-After: 2`).'
+          headers:
+            Retry-After: { $ref: '../shared/common.openapi.yaml#/components/headers/RetryAfter' }
+          content: { application/problem+json: { schema: { $ref: '../shared/common.openapi.yaml#/components/schemas/ProblemDetails' } } }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Staff access token with an active business (`business_id`, `role`), or a customer access token.
+  schemas:
+    PurchaseStatus:
+      type: string
+      enum: [COMPLETED, CANCELLED]
+    CancelReasonCode:
+      type: string
+      enum: [ENTERED_IN_ERROR, CUSTOMER_RETURNED, DUPLICATE, OTHER]
+    PurchaseItemRequest:
+      type: object
+      required: [name, quantity, unitPrice]
+      additionalProperties: false
+      properties:
+        name: { type: string, minLength: 1, maxLength: 120 }
+        quantity: { type: integer, minimum: 1, maximum: 1000 }
+        unitPrice:
+          type: string
+          pattern: '^(0|[1-9][0-9]{0,9})(\.[0-9]{1,2})?$'
+          description: '≥ 0.00, at most two decimals (normalized to two in responses).'
+    CreatePurchaseRequest:
+      type: object
+      required: [customerId, currency, amount]
+      additionalProperties: false
+      description: At least one of `description` or `items` is required. No businessId, staff ID or timestamp is accepted.
+      properties:
+        customerId: { type: string, format: uuid }
+        currency: { $ref: '../shared/common.openapi.yaml#/components/schemas/CurrencyCode' }
+        amount:
+          type: string
+          pattern: '^(0|[1-9][0-9]{0,9})(\.[0-9]{1,2})?$'
+          description: '> 0.00 and ≤ PURCHASE_MAX_AMOUNT; at most two decimals (never rounded).'
+        description: { type: string, minLength: 1, maxLength: 500 }
+        items:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items: { $ref: '#/components/schemas/PurchaseItemRequest' }
+      anyOf:
+        - required: [description]
+        - required: [items]
+    PurchaseItem:
+      type: object
+      required: [name, quantity, unitPrice, lineTotal]
+      properties:
+        name: { type: string }
+        quantity: { type: integer }
+        unitPrice: { $ref: '../shared/common.openapi.yaml#/components/schemas/Money' }
+        lineTotal: { $ref: '../shared/common.openapi.yaml#/components/schemas/Money' }
+    Purchase:
+      type: object
+      required: [purchaseId, customerId, businessId, amount, currency, description, items, status, purchasedAt, recordedBy, cancelledAt, cancelledBy, cancelReasonCode, cancelNote]
+      description: Carries IDs only (no customer or staff names); the Business Portal resolves names through the Customer and Business APIs.
+      properties:
+        purchaseId: { type: string, format: uuid }
+        customerId: { type: string, format: uuid }
+        businessId: { type: string, format: uuid }
+        amount: { $ref: '../shared/common.openapi.yaml#/components/schemas/Money' }
+        currency: { $ref: '../shared/common.openapi.yaml#/components/schemas/CurrencyCode' }
+        description: { type: ['string', 'null'] }
+        items: { type: array, items: { $ref: '#/components/schemas/PurchaseItem' } }
+        status: { $ref: '#/components/schemas/PurchaseStatus' }
+        purchasedAt: { type: string, format: date-time, description: Set by the server (UTC). }
+        recordedBy: { type: string, format: uuid, description: Identity user ID of the staff member who recorded it. }
+        cancelledAt: { type: ['string', 'null'], format: date-time }
+        cancelledBy: { type: ['string', 'null'], format: uuid }
+        cancelReasonCode:
+          oneOf:
+            - { $ref: '#/components/schemas/CancelReasonCode' }
+            - { type: 'null' }
+        cancelNote: { type: ['string', 'null'] }
+    PurchasePage:
+      allOf:
+        - $ref: '../shared/common.openapi.yaml#/components/schemas/PageMetadata'
+        - type: object
+          required: [items]
+          properties:
+            items: { type: array, items: { $ref: '#/components/schemas/Purchase' } }
+    CustomerPurchase:
+      type: object
+      required: [purchaseId, purchasedAt, description, items, amount, currency, status, cancelledAt]
+      description: The customer's view (04 §7). No staff IDs or cancellation notes.
+      properties:
+        purchaseId: { type: string, format: uuid }
+        purchasedAt: { type: string, format: date-time }
+        description: { type: ['string', 'null'] }
+        items: { type: array, items: { $ref: '#/components/schemas/PurchaseItem' } }
+        amount: { $ref: '../shared/common.openapi.yaml#/components/schemas/Money' }
+        currency: { $ref: '../shared/common.openapi.yaml#/components/schemas/CurrencyCode' }
+        status: { $ref: '#/components/schemas/PurchaseStatus' }
+        cancelledAt: { type: ['string', 'null'], format: date-time }
+    CustomerPurchasePage:
+      allOf:
+        - $ref: '../shared/common.openapi.yaml#/components/schemas/PageMetadata'
+        - type: object
+          required: [businessId, items]
+          properties:
+            businessId: { type: string, format: uuid, description: The café these purchases belong to (the resolved selection). }
+            items: { type: array, items: { $ref: '#/components/schemas/CustomerPurchase' } }
+    CancelPurchaseRequest:
+      type: object
+      required: [reasonCode]
+      additionalProperties: false
+      properties:
+        reasonCode: { $ref: '#/components/schemas/CancelReasonCode' }
+        note: { type: string, minLength: 5, maxLength: 500, description: Required when reasonCode is OTHER; optional otherwise. }
+  examples:
+    CompletedPurchase:
+      value:
+        purchaseId: 9d8c7b6a-5f4e-4d3c-8b2a-190817263544
+        customerId: 0b9a7f43-2c1d-4e8a-b6f5-7d3e2a1c9b08
+        businessId: 1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f
+        amount: '250.00'
+        currency: INR
+        description: Cappuccino and brownie
+        items:
+          - { name: Cappuccino, quantity: 1, unitPrice: '150.00', lineTotal: '150.00' }
+          - { name: Brownie, quantity: 1, unitPrice: '100.00', lineTotal: '100.00' }
+        status: COMPLETED
+        purchasedAt: '2026-11-28T10:15:00Z'
+        recordedBy: 708192a3-b4c5-4d6e-8f70-8192a3b4c5d6
+        cancelledAt: null
+        cancelledBy: null
+        cancelReasonCode: null
+        cancelNote: null
+    CancelledPurchase:
+      value:
+        purchaseId: 9d8c7b6a-5f4e-4d3c-8b2a-190817263544
+        customerId: 0b9a7f43-2c1d-4e8a-b6f5-7d3e2a1c9b08
+        businessId: 1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f
+        amount: '250.00'
+        currency: INR
+        description: Cappuccino and brownie
+        items:
+          - { name: Cappuccino, quantity: 1, unitPrice: '150.00', lineTotal: '150.00' }
+          - { name: Brownie, quantity: 1, unitPrice: '100.00', lineTotal: '100.00' }
+        status: CANCELLED
+        purchasedAt: '2026-11-28T10:15:00Z'
+        recordedBy: 708192a3-b4c5-4d6e-8f70-8192a3b4c5d6
+        cancelledAt: '2026-11-28T10:40:00Z'
+        cancelledBy: 3e4f5a6b-7c8d-4e9f-a0b1-c2d3e4f5a6b7
+        cancelReasonCode: ENTERED_IN_ERROR
+        cancelNote: null

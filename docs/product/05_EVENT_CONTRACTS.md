@@ -90,6 +90,7 @@ Emitted once per new customer–business membership. This is the PRD event name 
 Producer: Purchase. Consumers: Loyalty, Customer summary.
 - Emitted only after the purchase transaction commits (outbox). The event is a fact, not a command.
 - **`eligibleForLoyalty` is removed.** Loyalty alone decides eligibility, using the program version effective at `purchasedAt` (ADR-010).
+- **[Phase 3 D1]** This is the event emitted when a purchase is recorded ("purchase completed"); no `PurchaseCompleted` event exists. Schema: `contracts/events/purchase/PurchaseCreated.v1.schema.json`.
 
 ### `PurchaseCancelled` v1 **[Changed: ADR-010]**
 ```json
@@ -104,6 +105,7 @@ Producer: Purchase. Consumers: Loyalty, Customer summary.
 ```
 - Consumer: Loyalty. If the purchase earned benefits, Loyalty creates a compensating `REVERSAL` entry equal to `−EARN.delta`. Historical ledger rows are never deleted.
 - `PurchaseReversed` (mentioned in the original `03`) is **not** used; this is the single cancellation event.
+- The free-text cancellation `note` is never included. Schema: `contracts/events/purchase/PurchaseCancelled.v1.schema.json`.
 
 ### Loyalty balance events **[Changed/New: ADR-007, ADR-008, ADR-010]**
 `LoyaltyAwarded` (`EARN`), `LoyaltyReversed` (`REVERSAL`), `LoyaltyAdjusted` (`ADJUSTMENT`) and `LoyaltyRedeemed` (`REDEEM`) share one payload shape (aggregate `LoyaltyAccount`):

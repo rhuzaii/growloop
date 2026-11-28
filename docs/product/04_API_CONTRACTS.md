@@ -5,6 +5,8 @@
 > Before a phase is implemented, its endpoints are transcribed into `contracts/<service>/openapi.yaml`. The OpenAPI file must not contradict this document, and any contradiction is a contract change that needs approval.
 >
 > **Phase 2 transcription (approved 2026-11-28):** `contracts/identity`, `contracts/business`, `contracts/customer` and `contracts/gateway` are authoritative for field-level detail. The approved changes C1–C12 are marked **[Phase 2 C#]** below.
+>
+> **Phase 3 transcription (approved 2026-11-28):** `contracts/purchase/openapi.yaml` and the Phase 3 additions to `contracts/customer/openapi.yaml` are authoritative for field-level detail. The approved decisions D1–D9 are marked **[Phase 3 D#]** below.
 
 ## 1. Contract rules
 
@@ -229,7 +231,7 @@ Allowed fields only: `fullName`, `email`, `dateOfBirth`. The mobile number is no
 
 ### `GET /api/v1/customers/me/erasure-requests/{id}` — customer **[New: ADR-012]**
 
-> **[Phase 2 C6]** `GET /api/v1/customers`, `GET /api/v1/customers/{customerId}` and `GET /api/v1/customers/summary` are implemented in Phase 3 (`07` Phase 3 "Customer search"). The erasure endpoints above are implemented in Phase 6 (ADR-012).
+> **[Phase 2 C6]** `GET /api/v1/customers` and `GET /api/v1/customers/{customerId}` are implemented in Phase 3 (`07` Phase 3 "Customer search"). **[Phase 3 D7]** `GET /api/v1/customers/summary` moves to Phase 6 with the basic dashboard (ADR-011 §8). The erasure endpoints above are implemented in Phase 6 (ADR-012).
 >
 > **[Phase 2 C7]** `POST /customers/register` also returns `503 IDENTITY_UNAVAILABLE` / `503 BUSINESS_UNAVAILABLE` (retryable; nothing written) and `422 TERMS_VERSION_OUTDATED` (`termsVersion` must equal the current terms version).
 
@@ -237,6 +239,9 @@ Allowed fields only: `fullName`, `email`, `dateOfBirth`. The mobile number is no
 Query: `q` (name, phone or customer ID; STAFF must send at least 3 characters), `status`, `page`, `size`, `sort`.
 - OWNER/MANAGER items: `{customerId, fullName, mobileNumber, email, registeredAt, totalPurchases, loyaltyBalance, loyaltyType, lastPurchaseAt}`. Summary fields come from the summary projection (ADR-011 §4).
 - STAFF items: `{customerId, fullName, mobileNumberMasked, registeredAt, loyaltyBalance, lastPurchaseAt}`.
+- **[Phase 3 D3]** `totalPurchases`, `lastPurchaseAt`, `loyaltyType` and `loyaltyBalance` come from the summary projection built in Phase 4 and are `null` until then. Items carry `view: FULL | LIMITED`.
+- **[Phase 3 D4]** Optional `ids` (comma-separated, at most 100) returns those customers of the business, so the Business Portal can show names next to purchases. Other businesses' IDs are silently omitted.
+- **[Phase 3 D5]** STAFF without a `q` of at least 3 characters (and without `ids`) get `400 SEARCH_TERM_TOO_SHORT`.
 
 ### `GET /api/v1/customers/{customerId}` — OWNER, MANAGER (full), STAFF (limited)
 Requires an active membership with the token's business; otherwise `404 CUSTOMER_NOT_FOUND`.
@@ -279,22 +284,28 @@ Response `201`:
 - The customer must have an `ACTIVE` link to the token's business in Purchase's projection (ADR-006).
 - `purchasedAt` is set by the server **[Changed: ADR-011 §7]**.
 - Errors: `409 CUSTOMER_LINK_PENDING` (retryable, not stored for idempotency), `422 ITEM_TOTAL_MISMATCH`, `422 UNSUPPORTED_CURRENCY`, `422 AMOUNT_TOO_LARGE`.
+- **[Phase 3 D5]** `422 CUSTOMER_MEMBERSHIP_NOT_ACTIVE` when the link exists but is not `ACTIVE`.
+- **[Phase 3 D9]** At least one of `description` or `items` is required (ADR-010 §1); both may be sent.
+- **[Phase 3 D6]** The response also carries `cancelledAt`, `cancelledBy`, `cancelReasonCode` and `cancelNote` (all `null` while `COMPLETED`).
 
 ### `GET /api/v1/purchases/{purchaseId}`
 Authorized business user of the same business, or the owning customer.
 
 ### `GET /api/v1/purchases`
 - OWNER/MANAGER: all purchases of the business. STAFF: today's purchases, or one customer's purchases when `customerId` is given **[Changed: ADR-011 §3]**.
-- Filters: `customerId`, `status`, `from`, `to`, `page`, `size`.
+- Filters: `customerId`, `status`, `from` (inclusive), `to` (exclusive), `page`, `size`, `sort` (`purchasedAt` or `amount`, `asc|desc`; default `purchasedAt,desc`).
+- **[Phase 3 D2]** "Today" for STAFF is the current calendar day in **Asia/Kolkata**, computed by the server and intersected with any requested range.
 
 ### `GET /api/v1/customers/me/purchases` — customer
-Routed by Gateway to **Purchase Service** through an explicit route ordered before `/api/v1/customers/**` **[Changed: ADR-011]**. Optional `businessId` selection (ADR-006). Items: `purchaseId, purchasedAt, description, items, amount, currency, status`. Loyalty earned per purchase is shown by the portal from Loyalty transactions (`sourceId` = purchaseId).
+Routed by Gateway to **Purchase Service** through an explicit route ordered before `/api/v1/customers/**` **[Changed: ADR-011]**. Optional `businessId` selection (ADR-006). Items: `purchaseId, purchasedAt, description, items, amount, currency, status`. Loyalty earned per purchase is shown by the portal from Loyalty transactions (`sourceId` = purchaseId). **[Phase 3 D6]** Items also carry `cancelledAt`; the page carries the resolved `businessId`.
 
 ### `POST /api/v1/purchases/{purchaseId}/cancel` — OWNER, MANAGER; `Idempotency-Key` required **[Changed: ADR-010 §5]**
 Request: `{ "reasonCode": "ENTERED_IN_ERROR|CUSTOMER_RETURNED|DUPLICATE|OTHER", "note": "..." }` (`note` is required for `OTHER`).
-Response `200`: the purchase with `status: CANCELLED`, `cancelledAt`, `cancelReasonCode`. Writes an audit entry and `PurchaseCancelled` to the outbox. Errors: `409 PURCHASE_ALREADY_CANCELLED`.
+Response `200`: the purchase with `status: CANCELLED`, `cancelledAt`, `cancelReasonCode` (**[Phase 3 D6]** plus `cancelledBy`, `cancelNote`). Writes an audit entry and `PurchaseCancelled` to the outbox. Errors: `409 PURCHASE_ALREADY_CANCELLED`.
+- **[Phase 3 D8]** Any `COMPLETED` purchase may be cancelled, in full, with no time limit. Concurrent cancellations: exactly one succeeds.
 
 ### `GET /api/v1/purchases/summary` — OWNER, MANAGER; STAFF limited to own today **[New: ADR-011 §8]**
+**[Phase 3 D7]** Implemented in Phase 6 with the basic dashboard.
 
 ## 8. Loyalty Service — Person B **[Changed: ADR-007, ADR-010]**
 

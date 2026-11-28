@@ -19,3 +19,5 @@ apis:
     root: business/openapi.yaml
   customer:
     root: customer/openapi.yaml
+  purchase:
+    root: purchase/openapi.yaml
