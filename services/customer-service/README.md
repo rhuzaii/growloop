@@ -17,6 +17,9 @@ Foundation only:
 
 **No business functionality is implemented yet.**
 
+## Phase 2 status
+**Phase 2: implemented.** Authenticated registration (customerId = token `sub`), verified mobile number from Identity (OI-1, never from the client), join by slug through Business's public lookup, idempotent memberships, consents and preferences, profile updates (merge semantics), `CustomerRegistered` through the transactional outbox to `growloop.customer.events.v1` (topic + DLT owned and created here). Flyway `V1__customer_schema.sql`. Tests: `CustomerRegistrationIT` (real Kafka + PostgreSQL).
+
 ## Configuration
 | Variable | Purpose |
 |---|---|

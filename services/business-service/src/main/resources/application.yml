@@ -23,6 +23,20 @@ spring:
     enabled: true
     locations: classpath:db/migration
 
+growloop:
+  business:
+    issuer: ${JWT_ISSUER:}
+    jwks-uri: ${IDENTITY_JWKS_URI:http://localhost:8081/.well-known/jwks.json}
+    identity-internal-uri: ${IDENTITY_INTERNAL_URI:http://localhost:8081}
+    identity-token-uri: ${IDENTITY_TOKEN_URI:http://localhost:8081/internal/v1/oauth/token}
+    service-client-id: ${SERVICE_CLIENT_ID:business-service}
+    service-client-secret: ${SERVICE_CLIENT_SECRET:}
+    ticket-encryption-key: ${REGISTRATION_TICKET_ENCRYPTION_KEY:}
+    customer-portal-base-url: ${CUSTOMER_PORTAL_BASE_URL:http://localhost:5174}
+    worker-delay: 2s
+    max-attempts: 20
+    max-pending-age: 2h
+
 # Generated API docs are off unless explicitly enabled; the source of truth is contracts/<service>/openapi.yaml.
 springdoc:
   api-docs:

@@ -25,3 +25,12 @@ export class ApiError extends Error {
 export function isApiError(error: unknown): error is ApiError {
   return error instanceof ApiError;
 }
+
+/** Human-readable message for an error from the API (never shows internals). */
+export function errorMessage(error: unknown, fallback = 'Something went wrong. Please try again.'): string {
+  if (isApiError(error)) {
+    if (error.status === 0 || error.status >= 500) return 'The service is temporarily unavailable. Please try again.';
+    return error.problem?.detail ?? error.problem?.title ?? fallback;
+  }
+  return fallback;
+}

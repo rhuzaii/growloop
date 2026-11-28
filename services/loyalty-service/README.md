@@ -17,6 +17,15 @@ Foundation only:
 
 **No business functionality is implemented yet.**
 
+## Phase 2 addition (approved Q1)
+Customer-link projection only:
+- consumes `growloop.customer.events.v1` (group `loyalty-service-v1`);
+- inbox table `processed_events`, so duplicate deliveries are skipped;
+- `customer_business_links`, an ID-only projection that ignores stale `membershipVersion`s;
+- poison messages go to `growloop.customer.events.v1.dlt`.
+
+There is no business logic and no API yet: every API request is denied.
+
 ## Configuration
 | Variable | Purpose |
 |---|---|

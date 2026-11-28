@@ -17,6 +17,9 @@ Foundation only:
 
 **No business functionality is implemented yet.**
 
+## Phase 2 status
+**Phase 2: implemented.** Owner registration step 1 and owner activation; staff provisioning, one-time activation codes and staff activation; email/password login with lockout; customer OTP (dev fixed-code adapter, refused under `prod`); RS256 tokens + JWKS; rotating refresh sessions with reuse detection, CSRF and Origin checks; active-business selection; role grants; internal endpoints with client-credential service tokens and scopes; verified customer contact lookup (OI-1). Flyway `V1__identity_schema.sql`. Tests: `OwnerAndStaffIT`, `SessionSecurityIT`, `CustomerOtpAndInternalIT`, `StartupGuardsTest`.
+
 ## Configuration
 | Variable | Purpose |
 |---|---|

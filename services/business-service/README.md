@@ -17,6 +17,9 @@ Foundation only:
 
 **No business functionality is implemented yet.**
 
+## Phase 2 status
+**Phase 2: implemented.** Durable owner-registration workflow (`PENDING_IDENTITY → COMPLETED`, compensation to `FAILED`, `STUCK` + hourly reconciliation) with a recovery worker; business profile with ETag/If-Match; join slug and status (owner); QR join link; staff directory with durable identity operations (add, activation code, role change, suspend/reactivate) and lazy activation reconciliation. Flyway `V1__business_schema.sql`. Tests: `RegistrationWorkflowIT`, `StaffAndProfileIT` (against a programmable Identity stub).
+
 ## Configuration
 | Variable | Purpose |
 |---|---|

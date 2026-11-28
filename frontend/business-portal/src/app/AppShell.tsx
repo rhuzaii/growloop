@@ -1,15 +1,11 @@
 import { Outlet } from 'react-router';
 
-/** Technical application shell. Product navigation and screens arrive with their phases. */
+/** Layout of the public pages (sign-in, registration, activation). */
 export function AppShell() {
   return (
-    <div className="mx-auto flex min-h-dvh w-full max-w-6xl flex-col px-6 py-8">
-      <header className="mb-6 border-b border-brand-100 pb-4">
-        <h1 className="text-2xl font-semibold text-brand-700">GrowLoop Business Portal</h1>
-      </header>
-      <main className="flex-1">
-        <Outlet />
-      </main>
+    <div className="min-h-dvh bg-gray-50 px-4 py-6">
+      <h1 className="sr-only">GrowLoop Business Portal</h1>
+      <Outlet />
     </div>
   );
 }

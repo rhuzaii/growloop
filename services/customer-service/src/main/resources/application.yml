@@ -30,8 +30,22 @@ spring:
       enable-auto-commit: false
     producer:
       acks: all
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
       properties:
         enable.idempotence: true
+
+growloop:
+  customer:
+    issuer: ${JWT_ISSUER:}
+    jwks-uri: ${IDENTITY_JWKS_URI:http://localhost:8081/.well-known/jwks.json}
+    identity-internal-uri: ${IDENTITY_INTERNAL_URI:http://localhost:8081}
+    identity-token-uri: ${IDENTITY_TOKEN_URI:http://localhost:8081/internal/v1/oauth/token}
+    service-client-id: ${SERVICE_CLIENT_ID:customer-service}
+    service-client-secret: ${SERVICE_CLIENT_SECRET:}
+    business-public-uri: ${BUSINESS_PUBLIC_URI:http://localhost:8082}
+    # Version of the customer terms currently shown in the Customer Portal.
+    terms-version: ${CUSTOMER_TERMS_VERSION:2026-11}
 
 # Generated API docs are off unless explicitly enabled; the source of truth is contracts/<service>/openapi.yaml.
 springdoc:

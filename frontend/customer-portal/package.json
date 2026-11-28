@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "gen:api": "openapi-typescript ../../contracts/shared/common.openapi.yaml -o src/lib/api/generated/shared.d.ts",
+    "gen:api": "openapi-typescript ../../contracts/shared/common.openapi.yaml -o src/lib/api/generated/shared.d.ts && openapi-typescript ../../contracts/identity/openapi.yaml -o src/lib/api/generated/identity.d.ts && openapi-typescript ../../contracts/business/openapi.yaml -o src/lib/api/generated/business.d.ts && openapi-typescript ../../contracts/customer/openapi.yaml -o src/lib/api/generated/customer.d.ts",
     "dev": "pnpm gen:api && vite --port 5174 --strictPort",
     "build": "pnpm gen:api && tsc -b && vite build",
     "preview": "vite preview --port 5174 --strictPort",

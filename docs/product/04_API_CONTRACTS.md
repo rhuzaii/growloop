@@ -4,7 +4,7 @@
 > Changes from the original are marked **[Changed: ADR-xxx]** or **[New: ADR-xxx]**.
 > Before a phase is implemented, its endpoints are transcribed into `contracts/<service>/openapi.yaml`. The OpenAPI file must not contradict this document, and any contradiction is a contract change that needs approval.
 >
-> **Phase 2 transcription (approved 2026-11-28):** `contracts/identity`, `contracts/business`, `contracts/customer` and `contracts/gateway` are authoritative for field-level detail. The approved changes C1–C11 are marked **[Phase 2 C#]** below.
+> **Phase 2 transcription (approved 2026-11-28):** `contracts/identity`, `contracts/business`, `contracts/customer` and `contracts/gateway` are authoritative for field-level detail. The approved changes C1–C12 are marked **[Phase 2 C#]** below.
 
 ## 1. Contract rules
 
@@ -444,6 +444,8 @@ Routes are evaluated **in order**; the first match wins.
 All internal endpoints are idempotent as defined in their ADRs, use Problem Details errors, and require connect/read timeouts on the caller (1 s / 3 s by default).
 
 **[Phase 2 C11]** The OpenAPI documents list additional, more specific error codes, for example `GRANT_ALREADY_EXISTS`, `IDEMPOTENCY_MISMATCH`, `VERSION_CONFLICT`, `STAFF_ALREADY_EXISTS`, `ROLE_CHANGE_PENDING`, `INVALID_CLIENT`, `INVALID_SCOPE` and `PRECONDITION_FAILED`.
+
+**[Phase 2 C12]** The internal owner-activation response (`POST /internal/v1/owner-activations`) also returns the owner's `email` and `displayName` (additive), so Business can create the owner's staff-directory row.
 
 ## 12. Cross-service API rules
 

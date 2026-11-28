@@ -62,9 +62,10 @@
 - **Common:** `SPRING_PROFILES_ACTIVE`, `SERVER_PORT`, `DATABASE_URL`, `DATABASE_USERNAME`, `DATABASE_PASSWORD`, `KAFKA_BOOTSTRAP_SERVERS`, `JWT_ISSUER`, `JWT_AUDIENCE`, `IDENTITY_JWKS_URI`.
 - **Callers of internal APIs:** `IDENTITY_TOKEN_URI`, `SERVICE_CLIENT_ID`, `SERVICE_CLIENT_SECRET`.
 - **Gateway:** `CORS_ALLOWED_ORIGINS`, `REDIS_HOST`, `REDIS_PORT`, `REDIS_PASSWORD`, `<SERVICE>_URI` per route target.
-- **Identity:** `JWT_PRIVATE_KEY_PATH`, `JWT_KEY_ID`, `OTP_SENDER` (`dev-fixed-code` | provider), `GROWLOOP_DEV_OTP` (dev only), `OTP_HMAC_KEY`, `REDIS_HOST`, `REDIS_PORT`, `REDIS_PASSWORD`, `CORS_ALLOWED_ORIGINS` (Origin checks), `SERVICE_CLIENTS_CONFIG` (hashed client secrets).
+- **Identity:** `JWT_PRIVATE_KEY_PATH`, `JWT_KEY_ID`, `OTP_SENDER` (`dev-fixed-code` | provider), `GROWLOOP_DEV_OTP` (dev only), `IDENTITY_HMAC_KEY` (OTP challenges and activation codes; **[Phase 2]** replaces the planned `OTP_HMAC_KEY` name), `REDIS_HOST`, `REDIS_PORT`, `REDIS_PASSWORD`, `CORS_ALLOWED_ORIGINS` (Origin checks), `BUSINESS_SERVICE_CLIENT_SECRET_SHA256`, `CUSTOMER_SERVICE_CLIENT_SECRET_SHA256` (**[Phase 2]** hashed client secrets, one variable per client instead of `SERVICE_CLIENTS_CONFIG`).
 - **Business:** `IDENTITY_INTERNAL_URI`, `REGISTRATION_TICKET_ENCRYPTION_KEY`, `CUSTOMER_PORTAL_BASE_URL` (join URL).
-- **Customer:** `BUSINESS_PUBLIC_URI`.
+- **Customer:** `BUSINESS_PUBLIC_URI`, `CUSTOMER_TERMS_VERSION` (**[Phase 2]** current terms version).
+- **Local `.env` only:** `BUSINESS_SERVICE_CLIENT_SECRET`, `CUSTOMER_SERVICE_CLIENT_SECRET` (passed to each service as its own `SERVICE_CLIENT_SECRET` by `make run-*`).
 - **Purchase:** `PURCHASE_MAX_AMOUNT`.
 - **Rewards:** `LOYALTY_INTERNAL_URI`, `REDEMPTION_CODE_PEPPER`.
 
@@ -78,6 +79,7 @@
 | OI-4 | External notification channel (email, SMS or WhatsApp) | Decide at Phase 7 start | Phase 7 |
 | OI-5 | When machine-readable contracts (OpenAPI YAML, JSON Schemas, example fixtures) are written | **Resolved 2026-11-28 by the project owner: per phase.** v1 is frozen in `04`/`05`. `contracts/shared/*` (error, event envelope) is the first Phase 1 task. Each service's OpenAPI and its event schemas and examples are written at the start of the phase that implements them, before any code, and must match `04`/`05`. | Done |
 | OI-6 | npm vs pnpm workspaces | **Resolved 2026-11-28 (Phase 1): pnpm 12.23.0 workspaces** (`contracts`, `frontend/*`), pinned via `packageManager` and corepack. Strict lockfile, no phantom dependencies, cached CI installs, `--filter` per portal. No compatibility issue found. pnpm's minimum-release-age supply-chain guard stays fully enabled (no exclusions). ADR-014. | Done |
+| OI-8 | [Phase 2] C12: `POST /internal/v1/owner-activations` also returns `email` and `displayName` (additive, internal) so Business can create the owner's staff-directory row | **Resolved 2026-11-28 by the project owner: C12 approved** with Phase 2. Recorded in `contracts/identity/openapi.yaml` and `04` | Phase 2 |
 | OI-7 | Confirm Boot 4.1 OSS support dates and Java 21 support from official sources | **Resolved 2026-11-28 (Phase 1).** spring.io generations API: Boot 4.1.x open-source support until **2027-07-31**, commercial until 2028-07-31; Spring Cloud 2025.1.x linked to Boot 4.0.x/4.1.x, open-source support until 2027-07-31. Boot 4.1.3 system requirements: Java 17 up to and including Java 27, so Java 21 is supported. Pinned **Boot 4.1.3 + Cloud 2025.1.5**. ADR-014. | Done |
 
 ## Approval

@@ -36,6 +36,38 @@ springdoc:
   swagger-ui:
     enabled: ${SPRINGDOC_ENABLED:false}
 
+growloop:
+  identity:
+    issuer: ${JWT_ISSUER:}
+    access-token-ttl: 15m
+    service-token-ttl: 5m
+    keys:
+      private-key-path: ${JWT_PRIVATE_KEY_PATH:}
+      key-id: ${JWT_KEY_ID:growloop-dev-1}
+    # Exact Origins allowed on cookie-authenticated endpoints (ADR-005 §4).
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:}
+    hmac-key: ${IDENTITY_HMAC_KEY:}
+    otp:
+      sender: ${OTP_SENDER:dev-fixed-code}
+      dev-code: ${GROWLOOP_DEV_OTP:}
+      ttl: 5m
+      max-attempts: 5
+      resend-cooldown: 30s
+      max-requests-per-hour: 5
+    sessions:
+      staff-idle: 12h
+      staff-absolute: 7d
+      customer-idle: 30d
+      customer-absolute: 90d
+    # Service clients (ADR-005 §8): only SHA-256 hashes of the client secrets are configured here.
+    service-clients:
+      business-service:
+        secret-sha256: ${BUSINESS_SERVICE_CLIENT_SECRET_SHA256:}
+        scopes: [identity.provisioning, identity.grants]
+      customer-service:
+        secret-sha256: ${CUSTOMER_SERVICE_CLIENT_SECRET_SHA256:}
+        scopes: [identity.customer-contact]
+
 management:
   endpoints:
     web:

@@ -21,6 +21,9 @@ Spring Cloud Gateway (reactive) foundation:
 
 **No routes yet.** They are added in Phase 2, together with JWT validation, CORS and rate limits.
 
+## Phase 2 status
+**Phase 2: implemented.** Ordered routes (contracts/gateway/README.md), RS256 JWT validation via Identity JWKS on bearer routes, strict CORS allowlist, Redis fixed-window rate limits with Problem Details 429, spoofable-header stripping, correlation IDs and access log, Problem Details 404/401/503; `/internal/**` and `/.well-known/**` are never routed. Tests: `GatewayContractIT` (stub backends + real Redis).
+
 ## Configuration
 | Variable | Purpose |
 |---|---|

@@ -396,7 +396,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/OwnerActivationResponse' }
               examples:
-                default: { value: { userId: 0f1e2d3c-4b5a-4968-8776-5a4b3c2d1e0f } }
+                default: { value: { userId: 0f1e2d3c-4b5a-4968-8776-5a4b3c2d1e0f, email: owner@example.com, displayName: Asha Rao } }
         '401': { $ref: '../shared/common.openapi.yaml#/components/responses/Unauthorized' }
         '403': { $ref: '../shared/common.openapi.yaml#/components/responses/Forbidden' }
         '422':
@@ -777,8 +777,11 @@ components:
     OwnerActivationResponse:
       type: object
       required: [userId]
+      description: '[Phase 2 C12, approved 2026-11-28] email and displayName are additive so Business can create the owner staff-directory row.'
       properties:
         userId: { type: string, format: uuid }
+        email: { type: string, format: email }
+        displayName: { type: string }
     StaffProvisioningRequest:
       type: object
       required: [operationId, businessId, businessLabel, email, displayName, role]
