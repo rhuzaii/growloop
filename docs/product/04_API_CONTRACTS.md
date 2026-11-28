@@ -7,6 +7,8 @@
 > **Phase 2 transcription (approved 2026-11-28):** `contracts/identity`, `contracts/business`, `contracts/customer` and `contracts/gateway` are authoritative for field-level detail. The approved changes C1–C12 are marked **[Phase 2 C#]** below.
 >
 > **Phase 3 transcription (approved 2026-11-28):** `contracts/purchase/openapi.yaml` and the Phase 3 additions to `contracts/customer/openapi.yaml` are authoritative for field-level detail. The approved decisions D1–D9 are marked **[Phase 3 D#]** below.
+>
+> **Phase 4 transcription (approved 2026-11-28):** `contracts/loyalty/openapi.yaml` and `contracts/loyalty/README.md` are authoritative for field-level detail. The approved decisions L1–L12 are marked **[Phase 4 L#]** below.
 
 ## 1. Contract rules
 
@@ -348,6 +350,11 @@ Points program request:
 - `rewardThreshold` is a **display progress target only**. Eligibility is per reward (ADR-007).
 - The original `active` flag in the request is replaced by the activate/deactivate endpoints.
 - Points are calculated as `floor(amount ÷ amountStep) × pointsPerStep` (ADR-010).
+
+**[Phase 4 L4]** Additional endpoints (additive): `POST /api/v1/loyalty/programs/preview` (server-side award preview), `GET /api/v1/loyalty/accounts` (accounts of the business), `GET /api/v1/loyalty/accounts/{customerId}/transactions` (paged ledger), `GET /api/v1/loyalty/ledger` (business activity). `GET /api/v1/loyalty/summary` is implemented in Phase 4 (not Phase 6).
+**[Phase 4 L6]** Error codes: `RULE_TYPE_MISMATCH`, `INVALID_PROGRAM_WINDOW`, `PROGRAM_TYPE_LOCKED`, `PROGRAM_INVALID`, `PROGRAM_NOT_DRAFT`, `PROGRAM_NOT_ACTIVATED`, `PROGRAM_NOT_FOUND`, `NO_LOYALTY_PROGRAM`.
+**[Phase 4 L8]** A DRAFT is edited in place; editing an ACTIVE/INACTIVE program creates a version effective immediately (no future dating); the status history is recorded so each purchase is evaluated with the status, version and window in force at its `purchasedAt`. Activation never awards earlier purchases.
+**[Phase 4 L2]** Holds (`/internal/v1/loyalty/holds`, ADR-008) and `heldBalance > 0` arrive in Phase 5; until then `heldBalance = 0` and `availableBalance = balance`.
 
 ### `GET /api/v1/loyalty/programs/active`
 Staff: the token's business. Customer: the selected business (ADR-006). Returns the public program view (name, type, rule summary, threshold, terms, window), or `404 NO_ACTIVE_PROGRAM`.

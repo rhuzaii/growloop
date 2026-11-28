@@ -121,7 +121,7 @@ run-rewards: ## Run rewards-service on :8086
 # ---------- local development helpers ----------
 purchase-events: ## Print every event on growloop.purchase.events.v1 (key = customerId), then exit (read-only)
 	@$(COMPOSE) exec -T kafka /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server localhost:9092 \
-	  --topic growloop.purchase.events.v1 --from-beginning --property print.key=true --timeout-ms 10000 2>/dev/null || true
+	  --topic growloop.purchase.events.v1 --from-beginning --formatter-property print.key=true --timeout-ms 10000 2>/dev/null || true
 
 # ---------- frontend ----------
 dev-business-portal: check-node ## Business Portal dev server on :5173

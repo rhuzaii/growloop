@@ -1,0 +1,819 @@
+openapi: 3.1.1
+info:
+  title: GrowLoop Loyalty Service
+  version: 1.0.0
+  description: |
+    Owner: Person B. Loyalty programs with immutable versions, loyalty accounts and the append-only ledger.
+    Transcribes 04 §8 for Phase 4 (ADR-006, ADR-007, ADR-010, ADR-011). Event consumption and publication are described
+    in `contracts/loyalty/README.md` and `contracts/events/loyalty/`.
+
+    **Tenant scope.** Business users act only on the business in the token's `business_id` claim; no request carries a
+    `businessId` for them, and unknown body fields are rejected. Customers act only on `sub`; their optional
+    `businessId` query parameter is a selection checked against Loyalty's customer-link projection (ADR-006).
+
+    **Roles (ADR-011 §3).**
+
+    | Operation | OWNER | MANAGER | STAFF | CUSTOMER |
+    |---|:-:|:-:|:-:|:-:|
+    | Create, edit, preview, activate, deactivate, delete programs; view versions | yes | yes | no | no |
+    | Active program (public view) | yes | yes | yes | own café |
+    | Customer account: balance + last 10 entries | yes | yes | yes | no |
+    | Customer ledger (paged), all accounts, business activity, summary | yes | yes | no | no |
+    | Manual adjustment | yes | yes | no | no |
+    | Own account, progress and history | no | no | no | yes |
+
+    **Money and units (ADR-010).** Amounts are two-decimal strings in INR. Points and stamps are integers.
+    Points = `floor(amount ÷ amountStep) × pointsPerStep`; a stamp program awards 1 stamp per eligible purchase.
+    A purchase is eligible when `amount ≥ minimumPurchaseAmount`. The browser never calculates awards: previews come
+    from `POST /api/v1/loyalty/programs/preview`.
+
+    **Versions (ADR-010 §3).** A DRAFT is edited in place. Editing an ACTIVE or INACTIVE program creates a new immutable
+    version effective from that moment; earlier versions are never changed. A purchase is always evaluated with the
+    version, status and window in force at its `purchasedAt`, never with later rules.
+servers:
+  - url: http://localhost:8080
+    description: Local Gateway
+tags:
+  - name: programs
+    description: Loyalty program configuration (OWNER, MANAGER).
+  - name: accounts
+    description: Customer loyalty accounts and the ledger, for business users.
+  - name: customer
+    description: The calling customer's own loyalty.
+paths:
+  /api/v1/loyalty/programs:
+    get:
+      tags: [programs]
+      operationId: listPrograms
+      summary: Programs of the active business with their current version (OWNER, MANAGER)
+      security: [ { bearerAuth: [] } ]
+      responses:
+        '200':
+          description: All programs of the business, newest first (a business has few programs; not paged).
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/Program' } }
+              examples:
+                default: { value: [ { programId: 5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b, businessId: 1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f, type: STAMPS, status: ACTIVE, everActivated: true, etag: '"2"', currentVersion: { programVersionId: 6f7a8b9c-0d1e-4f2a-9b3c-4d5e6f7a8b9c, versionNumber: 2, name: Coffee Club, description: 'Buy 5 coffees, get the 6th free', earningRule: { kind: ONE_STAMP_PER_ELIGIBLE_PURCHASE, minimumPurchaseAmount: '100.00', currency: INR }, rewardThreshold: 5, termsAndConditions: null, startsAt: null, endsAt: null, effectiveFrom: '2026-11-28T09:00:00Z', effectiveTo: null, createdBy: 3e4f5a6b-7c8d-4e9f-a0b1-c2d3e4f5a6b7, createdAt: '2026-11-28T09:00:00Z' }, versionCount: 2, createdAt: '2026-11-27T18:00:00Z', updatedAt: '2026-11-28T09:00:00Z' } ] }
+        '401': { $ref: '../shared/common.openapi.yaml#/components/responses/Unauthorized' }
+        '403': { $ref: '../shared/common.openapi.yaml#/components/responses/Forbidden' }
+    post:
+      tags: [programs]
+      operationId: createProgram
+      summary: Create a DRAFT program (OWNER, MANAGER)
+      security: [ { bearerAuth: [] } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ProgramRequest' }
+            examples:
+              stamps:
+                value: { name: Coffee Club, description: 'Buy 5 coffees, get the 6th free', type: STAMPS, earningRule: { kind: ONE_STAMP_PER_ELIGIBLE_PURCHASE, minimumPurchaseAmount: '100.00', currency: INR }, rewardThreshold: 5, termsAndConditions: One stamp per bill of ₹100 or more., startsAt: null, endsAt: null }
+              points:
+                value: { name: Bean Points, description: null, type: POINTS, earningRule: { kind: POINTS_PER_AMOUNT_SPENT, amountStep: '100.00', pointsPerStep: 10, minimumPurchaseAmount: '0.00', currency: INR }, rewardThreshold: 100, termsAndConditions: null, startsAt: null, endsAt: null }
+      responses:
+        '201':
+          description: Created (status DRAFT, version 1).
+          headers:
+            Location: { schema: { type: string } }
+            ETag: { description: 'Program version number for If-Match.', schema: { type: string } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProgramDetail' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '../shared/common.openapi.yaml#/components/responses/Unauthorized' }
+        '403': { $ref: '../shared/common.openapi.yaml#/components/responses/Forbidden' }
+        '422':
+          description: RULE_TYPE_MISMATCH (earningRule.kind does not match type), UNSUPPORTED_CURRENCY or INVALID_PROGRAM_WINDOW (endsAt not after startsAt).
+          content: { application/problem+json: { schema: { $ref: '../shared/common.openapi.yaml#/components/schemas/ProblemDetails' } } }
+
+  /api/v1/loyalty/programs/preview:
+    post:
+      tags: [programs]
+      operationId: previewProgram
+      summary: Show what a rule would award for sample amounts, without saving anything (OWNER, MANAGER)
+      description: The authoritative calculation used by the purchase consumer, so the portal never computes awards itself.
+      security: [ { bearerAuth: [] } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PreviewRequest' }
+            examples:
+              default: { value: { type: POINTS, earningRule: { kind: POINTS_PER_AMOUNT_SPENT, amountStep: '100.00', pointsPerStep: 10, minimumPurchaseAmount: '0.00', currency: INR }, amounts: ['250.00', '99.99', '100.00'] } }
+      responses:
+        '200':
+          description: One result per sample amount.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PreviewResponse' }
+              examples:
+                default:
+                  value:
+                    loyaltyType: POINTS
+                    results:
+                      - { amount: '250.00', outcome: AWARDED, award: 20 }
+                      - { amount: '99.99', outcome: NOTHING_TO_AWARD, award: 0 }
+                      - { amount: '100.00', outcome: AWARDED, award: 10 }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '../shared/common.openapi.yaml#/components/responses/Unauthorized' }
+        '403': { $ref: '../shared/common.openapi.yaml#/components/responses/Forbidden' }
+        '422':
+          description: RULE_TYPE_MISMATCH or UNSUPPORTED_CURRENCY.
+          content: { application/problem+json: { schema: { $ref: '../shared/common.openapi.yaml#/components/schemas/ProblemDetails' } } }
+
+  /api/v1/loyalty/programs/active:
+    get:
+      tags: [programs, customer]
+      operationId: getActiveProgram
+      summary: The public view of the business's ACTIVE program (business users; customers for a selected café)
+      description: |
+        Business users: the token's business. Customers: `businessId` selects one of their cafés (ADR-006); without it,
+        their single ACTIVE link is used, and with several `400 BUSINESS_CONTEXT_REQUIRED`.
+      security: [ { bearerAuth: [] } ]
+      parameters:
+        - { name: businessId, in: query, required: false, description: 'Customers only; a selection checked against their links.', schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: The active program.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PublicProgram' }
+              examples:
+                default: { value: { programId: 5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b, businessId: 1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f, name: Coffee Club, description: 'Buy 5 coffees, get the 6th free', type: STAMPS, earningRule: { kind: ONE_STAMP_PER_ELIGIBLE_PURCHASE, minimumPurchaseAmount: '100.00', currency: INR }, rewardThreshold: 5, termsAndConditions: One stamp per bill of ₹100 or more., startsAt: null, endsAt: null } }
+        '400':
+          description: BUSINESS_CONTEXT_REQUIRED or VALIDATION_ERROR.
+          content: { application/problem+json: { schema: { $ref: '../shared/common.openapi.yaml#/components/schemas/ProblemDetails' } } }
+        '401': { $ref: '../shared/common.openapi.yaml#/components/responses/Unauthorized' }
+        '403': { $ref: '../shared/common.openapi.yaml#/components/responses/Forbidden' }
+        '404':
+          description: NO_ACTIVE_PROGRAM.
+          content: { application/problem+json: { schema: { $ref: '../shared/common.openapi.yaml#/components/schemas/ProblemDetails' } } }
+        '409': { $ref: '#/components/responses/LinkPending' }
+
+  /api/v1/loyalty/programs/{programId}:
+    parameters:
+      - { name: programId, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [programs]
+      operationId: getProgram
+      summary: A program with its full version and status history (OWNER, MANAGER)
+      security: [ { bearerAuth: [] } ]
+      responses:
+        '200':
+          description: The program.
+          headers:
+            ETag: { schema: { type: string } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProgramDetail' }
+        '401': { $ref: '../shared/common.openapi.yaml#/components/responses/Unauthorized' }
+        '403': { $ref: '../shared/common.openapi.yaml#/components/responses/Forbidden' }
+        '404':
+          description: PROGRAM_NOT_FOUND (unknown, or another business's program).
+          content: { application/problem+json: { schema: { $ref: '../shared/common.openapi.yaml#/components/schemas/ProblemDetails' } } }
+    put:
+      tags: [programs]
+      operationId: updateProgram
+      summary: Edit a DRAFT in place, or create a new immutable version of an ACTIVE/INACTIVE program (OWNER, MANAGER)
+      description: |
+        `If-Match` must carry the current ETag. For ACTIVE/INACTIVE programs the new version is effective from now; the
+        previous version gets `effectiveTo` = now and is never changed again. `type` cannot change once the program has
+        been activated (`422 PROGRAM_TYPE_LOCKED`). The status does not change.
+      security: [ { bearerAuth: [] } ]
+      parameters:
+        - $ref: '../shared/common.openapi.yaml#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ProgramRequest' }
+      responses:
+        '200':
+          description: The updated program (a new current version when it was ACTIVE/INACTIVE).
+          headers:
+            ETag: { schema: { type: string } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProgramDetail' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '../shared/common.openapi.yaml#/components/responses/Unauthorized' }
+        '403': { $ref: '../shared/common.openapi.yaml#/components/responses/Forbidden' }
+        '404':
+          description: PROGRAM_NOT_FOUND.
+          content: { application/problem+json: { schema: { $ref: '../shared/common.openapi.yaml#/components/schemas/ProblemDetails' } } }
+        '412':
+          description: PRECONDITION_FAILED (stale ETag); reload and retry.
+          content: { application/problem+json: { schema: { $ref: '../shared/common.openapi.yaml#/components/schemas/ProblemDetails' } } }
+        '428':
+          description: PRECONDITION_REQUIRED (If-Match missing).
+          content: { application/problem+json: { schema: { $ref: '../shared/common.openapi.yaml#/components/schemas/ProblemDetails' } } }
+        '422':
+          description: RULE_TYPE_MISMATCH, PROGRAM_TYPE_LOCKED, UNSUPPORTED_CURRENCY or INVALID_PROGRAM_WINDOW.
+          content: { application/problem+json: { schema: { $ref: '../shared/common.openapi.yaml#/components/schemas/ProblemDetails' } } }
+    delete:
+      tags: [programs]
+      operationId: deleteProgram
+      summary: Delete a DRAFT program (OWNER, MANAGER)
+      security: [ { bearerAuth: [] } ]
+      responses:
+        '204': { description: 'Deleted.' }
+        '401': { $ref: '../shared/common.openapi.yaml#/components/responses/Unauthorized' }
+        '403': { $ref: '../shared/common.openapi.yaml#/components/responses/Forbidden' }
+        '404':
+          description: PROGRAM_NOT_FOUND.
+          content: { application/problem+json: { schema: { $ref: '../shared/common.openapi.yaml#/components/schemas/ProblemDetails' } } }
+        '409':
+          description: PROGRAM_NOT_DRAFT (activated programs are never deleted).
+          content: { application/problem+json: { schema: { $ref: '../shared/common.openapi.yaml#/components/schemas/ProblemDetails' } } }
+
+  /api/v1/loyalty/programs/{programId}/activate:
+    post:
+      tags: [programs]
+      operationId: activateProgram
+      summary: Activate a DRAFT or INACTIVE program after validating it (OWNER, MANAGER)
+      description: |
+        Validates the current version first (`422 PROGRAM_INVALID` with fieldErrors, for example an `endsAt` in the
+        past). One ACTIVE program per business (`409 ACTIVE_PROGRAM_EXISTS`), and in the MVP only one program per
+        business may ever be activated (`422 PROGRAM_REPLACEMENT_NOT_SUPPORTED`). Activating an ACTIVE program returns
+        it unchanged (`200`). Earning starts from the activation time; earlier purchases are never awarded retroactively.
+      security: [ { bearerAuth: [] } ]
+      parameters:
+        - { name: programId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: The ACTIVE program.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProgramDetail' }
+        '401': { $ref: '../shared/common.openapi.yaml#/components/responses/Unauthorized' }
+        '403': { $ref: '../shared/common.openapi.yaml#/components/responses/Forbidden' }
+        '404':
+          description: PROGRAM_NOT_FOUND.
+          content: { application/problem+json: { schema: { $ref: '../shared/common.openapi.yaml#/components/schemas/ProblemDetails' } } }
+        '409':
+          description: ACTIVE_PROGRAM_EXISTS.
+          content: { application/problem+json: { schema: { $ref: '../shared/common.openapi.yaml#/components/schemas/ProblemDetails' } } }
+        '422':
+          description: PROGRAM_INVALID or PROGRAM_REPLACEMENT_NOT_SUPPORTED.
+          content: { application/problem+json: { schema: { $ref: '../shared/common.openapi.yaml#/components/schemas/ProblemDetails' } } }
+
+  /api/v1/loyalty/programs/{programId}/deactivate:
+    post:
+      tags: [programs]
+      operationId: deactivateProgram
+      summary: Stop earning (OWNER, MANAGER). Balances are kept and stay visible.
+      description: Purchases made while INACTIVE earn nothing and are not awarded on reactivation (ADR-010 §8). Deactivating an INACTIVE program returns it unchanged.
+      security: [ { bearerAuth: [] } ]
+      parameters:
+        - { name: programId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: The INACTIVE program.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProgramDetail' }
+        '401': { $ref: '../shared/common.openapi.yaml#/components/responses/Unauthorized' }
+        '403': { $ref: '../shared/common.openapi.yaml#/components/responses/Forbidden' }
+        '404':
+          description: PROGRAM_NOT_FOUND.
+          content: { application/problem+json: { schema: { $ref: '../shared/common.openapi.yaml#/components/schemas/ProblemDetails' } } }
+        '409':
+          description: PROGRAM_NOT_ACTIVATED (a DRAFT cannot be deactivated).
+          content: { application/problem+json: { schema: { $ref: '../shared/common.openapi.yaml#/components/schemas/ProblemDetails' } } }
+
+  /api/v1/loyalty/summary:
+    get:
+      tags: [accounts]
+      operationId: getLoyaltySummary
+      summary: Loyalty metrics for the Business Portal (OWNER, MANAGER)
+      security: [ { bearerAuth: [] } ]
+      responses:
+        '200':
+          description: Counts and totals for the active business.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LoyaltySummary' }
+              examples:
+                default: { value: { program: { programId: 5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b, name: Coffee Club, type: STAMPS, status: ACTIVE }, accounts: 42, outstandingBalance: 117, last30Days: { awards: 180, awarded: 180, reversals: 3, reversed: 3, adjustments: 1, adjusted: -1 } } }
+        '401': { $ref: '../shared/common.openapi.yaml#/components/responses/Unauthorized' }
+        '403': { $ref: '../shared/common.openapi.yaml#/components/responses/Forbidden' }
+
+  /api/v1/loyalty/accounts:
+    get:
+      tags: [accounts]
+      operationId: listAccounts
+      summary: Loyalty accounts of the active business (OWNER, MANAGER)
+      security: [ { bearerAuth: [] } ]
+      parameters:
+        - $ref: '../shared/common.openapi.yaml#/components/parameters/Page'
+        - $ref: '../shared/common.openapi.yaml#/components/parameters/Size'
+        - name: sort
+          in: query
+          required: false
+          schema: { type: string, enum: ['lastActivityAt,desc', 'balance,desc', 'balance,asc'], default: 'lastActivityAt,desc' }
+      responses:
+        '200':
+          description: Page of accounts.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AccountPage' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '../shared/common.openapi.yaml#/components/responses/Unauthorized' }
+        '403': { $ref: '../shared/common.openapi.yaml#/components/responses/Forbidden' }
+
+  /api/v1/loyalty/accounts/{customerId}:
+    get:
+      tags: [accounts]
+      operationId: getCustomerAccount
+      summary: One customer's account with its last 10 ledger entries (OWNER, MANAGER, STAFF)
+      description: |
+        The customer must have a link to the token's business in Loyalty's projection; otherwise
+        `409 CUSTOMER_LINK_PENDING` (ADR-006: never a 404 from projection absence, and the same answer for another
+        café's customer). A linked customer without an account yet gets a zero balance (`accountId: null`).
+      security: [ { bearerAuth: [] } ]
+      parameters:
+        - { name: customerId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: The account.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CustomerAccount' }
+              examples:
+                default:
+                  value:
+                    accountId: 7a8b9c0d-1e2f-4a3b-8c4d-5e6f7a8b9c0d
+                    customerId: 0b9a7f43-2c1d-4e8a-b6f5-7d3e2a1c9b08
+                    programId: 5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b
+                    loyaltyType: STAMPS
+                    balance: 3
+                    heldBalance: 0
+                    availableBalance: 3
+                    rewardThreshold: 5
+                    lastActivityAt: '2026-11-28T10:15:01Z'
+                    recentEntries: [ { entryId: 8b9c0d1e-2f3a-4b4c-9d5e-6f7a8b9c0d1e, accountId: 7a8b9c0d-1e2f-4a3b-8c4d-5e6f7a8b9c0d, customerId: 0b9a7f43-2c1d-4e8a-b6f5-7d3e2a1c9b08, programId: 5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b, programVersionId: 6f7a8b9c-0d1e-4f2a-9b3c-4d5e6f7a8b9c, loyaltyType: STAMPS, entryType: EARN, delta: 1, balanceAfter: 3, accountSequence: 3, sourceType: PURCHASE, sourceId: 9d8c7b6a-5f4e-4d3c-8b2a-190817263544, reason: null, actorId: null, createdAt: '2026-11-28T10:15:01Z' } ]
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '../shared/common.openapi.yaml#/components/responses/Unauthorized' }
+        '403': { $ref: '../shared/common.openapi.yaml#/components/responses/Forbidden' }
+        '404':
+          description: NO_LOYALTY_PROGRAM (the business has never activated a program).
+          content: { application/problem+json: { schema: { $ref: '../shared/common.openapi.yaml#/components/schemas/ProblemDetails' } } }
+        '409': { $ref: '#/components/responses/LinkPending' }
+
+  /api/v1/loyalty/accounts/{customerId}/transactions:
+    get:
+      tags: [accounts]
+      operationId: listCustomerTransactions
+      summary: One customer's full ledger, paged (OWNER, MANAGER)
+      security: [ { bearerAuth: [] } ]
+      parameters:
+        - { name: customerId, in: path, required: true, schema: { type: string, format: uuid } }
+        - $ref: '#/components/parameters/EntryTypeFilter'
+        - $ref: '#/components/parameters/From'
+        - $ref: '#/components/parameters/To'
+        - $ref: '../shared/common.openapi.yaml#/components/parameters/Page'
+        - $ref: '../shared/common.openapi.yaml#/components/parameters/Size'
+        - $ref: '#/components/parameters/LedgerSort'
+      responses:
+        '200':
+          description: Page of ledger entries.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LedgerPage' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '../shared/common.openapi.yaml#/components/responses/Unauthorized' }
+        '403': { $ref: '../shared/common.openapi.yaml#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/LinkPending' }
+
+  /api/v1/loyalty/ledger:
+    get:
+      tags: [accounts]
+      operationId: listBusinessLedger
+      summary: Loyalty activity of the whole business, paged (OWNER, MANAGER)
+      security: [ { bearerAuth: [] } ]
+      parameters:
+        - { name: customerId, in: query, required: false, schema: { type: string, format: uuid } }
+        - $ref: '#/components/parameters/EntryTypeFilter'
+        - $ref: '#/components/parameters/From'
+        - $ref: '#/components/parameters/To'
+        - $ref: '../shared/common.openapi.yaml#/components/parameters/Page'
+        - $ref: '../shared/common.openapi.yaml#/components/parameters/Size'
+        - $ref: '#/components/parameters/LedgerSort'
+      responses:
+        '200':
+          description: Page of ledger entries of this business only.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LedgerPage' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '../shared/common.openapi.yaml#/components/responses/Unauthorized' }
+        '403': { $ref: '../shared/common.openapi.yaml#/components/responses/Forbidden' }
+
+  /api/v1/loyalty/adjustments:
+    post:
+      tags: [accounts]
+      operationId: createAdjustment
+      summary: Post a compensating ADJUSTMENT entry (OWNER, MANAGER); never overwrites a balance
+      description: |
+        ADR-010 §6: `delta ≠ 0`, `|delta| ≤ 10,000`, reason 5–500 characters. Posted on the business's activated program
+        (ACTIVE or INACTIVE). Idempotency follows ADR-011 §1 (scope = business + route).
+      security: [ { bearerAuth: [] } ]
+      parameters:
+        - $ref: '../shared/common.openapi.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdjustmentRequest' }
+            examples:
+              default: { value: { customerId: 0b9a7f43-2c1d-4e8a-b6f5-7d3e2a1c9b08, delta: -1, reason: Stamp added in error } }
+      responses:
+        '201':
+          description: The ADJUSTMENT entry.
+          headers:
+            Idempotent-Replayed: { $ref: '../shared/common.openapi.yaml#/components/headers/IdempotentReplayed' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LedgerEntry' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '../shared/common.openapi.yaml#/components/responses/Unauthorized' }
+        '403': { $ref: '../shared/common.openapi.yaml#/components/responses/Forbidden' }
+        '409':
+          description: CUSTOMER_LINK_PENDING (retryable) or IDEMPOTENCY_KEY_IN_PROGRESS (retryable).
+          headers:
+            Retry-After: { $ref: '../shared/common.openapi.yaml#/components/headers/RetryAfter' }
+          content: { application/problem+json: { schema: { $ref: '../shared/common.openapi.yaml#/components/schemas/ProblemDetails' } } }
+        '422':
+          description: ADJUSTMENT_WOULD_MAKE_BALANCE_NEGATIVE, NO_LOYALTY_PROGRAM or IDEMPOTENCY_KEY_REUSED.
+          content: { application/problem+json: { schema: { $ref: '../shared/common.openapi.yaml#/components/schemas/ProblemDetails' } } }
+
+  /api/v1/loyalty/me:
+    get:
+      tags: [customer]
+      operationId: getMyLoyalty
+      summary: The calling customer's balance and progress at one café
+      description: |
+        Café selection as in ADR-006 (`businessId` optional; several cafés without it → `400 BUSINESS_CONTEXT_REQUIRED`).
+        A projected customer without an account gets a zero balance. `progress` is computed by the server against the
+        program's `rewardThreshold`, a display target only (ADR-007).
+      security: [ { bearerAuth: [] } ]
+      parameters:
+        - { name: businessId, in: query, required: false, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: Balance and progress.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MyLoyalty' }
+              examples:
+                stamps: { value: { businessId: 1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f, programId: 5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b, programName: Coffee Club, programStatus: ACTIVE, loyaltyType: STAMPS, balance: 3, availableBalance: 3, rewardThreshold: 5, progress: { current: 3, target: 5, remaining: 2, percent: 60 }, earningRule: { kind: ONE_STAMP_PER_ELIGIBLE_PURCHASE, minimumPurchaseAmount: '100.00', currency: INR } } }
+        '400':
+          description: BUSINESS_CONTEXT_REQUIRED or VALIDATION_ERROR.
+          content: { application/problem+json: { schema: { $ref: '../shared/common.openapi.yaml#/components/schemas/ProblemDetails' } } }
+        '401': { $ref: '../shared/common.openapi.yaml#/components/responses/Unauthorized' }
+        '403': { $ref: '../shared/common.openapi.yaml#/components/responses/Forbidden' }
+        '404':
+          description: NO_LOYALTY_PROGRAM (the café has never activated a program).
+          content: { application/problem+json: { schema: { $ref: '../shared/common.openapi.yaml#/components/schemas/ProblemDetails' } } }
+        '409': { $ref: '#/components/responses/LinkPending' }
+
+  /api/v1/loyalty/me/transactions:
+    get:
+      tags: [customer]
+      operationId: listMyTransactions
+      summary: The calling customer's ledger at one café, newest first
+      security: [ { bearerAuth: [] } ]
+      parameters:
+        - { name: businessId, in: query, required: false, schema: { type: string, format: uuid } }
+        - $ref: '../shared/common.openapi.yaml#/components/parameters/Page'
+        - $ref: '../shared/common.openapi.yaml#/components/parameters/Size'
+      responses:
+        '200':
+          description: Page of the customer's own entries.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MyLedgerPage' }
+        '400':
+          description: BUSINESS_CONTEXT_REQUIRED or VALIDATION_ERROR.
+          content: { application/problem+json: { schema: { $ref: '../shared/common.openapi.yaml#/components/schemas/ProblemDetails' } } }
+        '401': { $ref: '../shared/common.openapi.yaml#/components/responses/Unauthorized' }
+        '403': { $ref: '../shared/common.openapi.yaml#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/LinkPending' }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Staff access token with an active business (`business_id`, `role`), or a customer access token.
+  parameters:
+    EntryTypeFilter:
+      name: entryType
+      in: query
+      required: false
+      schema: { $ref: '#/components/schemas/EntryType' }
+    From:
+      name: from
+      in: query
+      required: false
+      description: Inclusive lower bound on createdAt (UTC).
+      schema: { type: string, format: date-time }
+    To:
+      name: to
+      in: query
+      required: false
+      description: Exclusive upper bound on createdAt (UTC).
+      schema: { type: string, format: date-time }
+    LedgerSort:
+      name: sort
+      in: query
+      required: false
+      schema: { type: string, enum: ['createdAt,desc', 'createdAt,asc'], default: 'createdAt,desc' }
+  responses:
+    ValidationError:
+      description: VALIDATION_ERROR (with fieldErrors) or IDEMPOTENCY_KEY_REQUIRED.
+      content: { application/problem+json: { schema: { $ref: '../shared/common.openapi.yaml#/components/schemas/ProblemDetails' } } }
+    LinkPending:
+      description: 'CUSTOMER_LINK_PENDING (`retryable: true`, `Retry-After: 2`), ADR-006.'
+      headers:
+        Retry-After: { $ref: '../shared/common.openapi.yaml#/components/headers/RetryAfter' }
+      content: { application/problem+json: { schema: { $ref: '../shared/common.openapi.yaml#/components/schemas/ProblemDetails' } } }
+  schemas:
+    LoyaltyType:
+      type: string
+      enum: [STAMPS, POINTS]
+    ProgramStatus:
+      type: string
+      enum: [DRAFT, ACTIVE, INACTIVE]
+    EntryType:
+      type: string
+      enum: [EARN, REVERSAL, ADJUSTMENT, REDEEM]
+      description: REDEEM is posted from Phase 5 (ADR-008). The UI labels combine it with loyaltyType, e.g. "Stamp earned".
+    SourceType:
+      type: string
+      enum: [PURCHASE, ADJUSTMENT, REDEMPTION_HOLD]
+    StampEarningRule:
+      type: object
+      required: [kind, minimumPurchaseAmount, currency]
+      additionalProperties: false
+      properties:
+        kind: { type: string, const: ONE_STAMP_PER_ELIGIBLE_PURCHASE }
+        minimumPurchaseAmount: { $ref: '../shared/common.openapi.yaml#/components/schemas/Money' }
+        currency: { $ref: '../shared/common.openapi.yaml#/components/schemas/CurrencyCode' }
+    PointsEarningRule:
+      type: object
+      required: [kind, amountStep, pointsPerStep, minimumPurchaseAmount, currency]
+      additionalProperties: false
+      properties:
+        kind: { type: string, const: POINTS_PER_AMOUNT_SPENT }
+        amountStep: { $ref: '../shared/common.openapi.yaml#/components/schemas/Money' }
+        pointsPerStep: { type: integer, minimum: 1, maximum: 10000 }
+        minimumPurchaseAmount: { $ref: '../shared/common.openapi.yaml#/components/schemas/Money' }
+        currency: { $ref: '../shared/common.openapi.yaml#/components/schemas/CurrencyCode' }
+    EarningRule:
+      description: 'amountStep must be greater than 0.00. All amounts: two-decimal strings, INR only.'
+      oneOf:
+        - $ref: '#/components/schemas/StampEarningRule'
+        - $ref: '#/components/schemas/PointsEarningRule'
+      discriminator:
+        propertyName: kind
+        mapping:
+          ONE_STAMP_PER_ELIGIBLE_PURCHASE: '#/components/schemas/StampEarningRule'
+          POINTS_PER_AMOUNT_SPENT: '#/components/schemas/PointsEarningRule'
+    ProgramRequest:
+      type: object
+      required: [name, type, earningRule, rewardThreshold]
+      additionalProperties: false
+      properties:
+        name: { type: string, minLength: 1, maxLength: 80 }
+        description: { type: ['string', 'null'], maxLength: 500 }
+        type: { $ref: '#/components/schemas/LoyaltyType' }
+        earningRule: { $ref: '#/components/schemas/EarningRule' }
+        rewardThreshold: { type: integer, minimum: 1, maximum: 100000, description: 'Display progress target only (ADR-007).' }
+        termsAndConditions: { type: ['string', 'null'], maxLength: 5000 }
+        startsAt: { type: ['string', 'null'], format: date-time, description: 'Optional earning window start (UTC, inclusive).' }
+        endsAt: { type: ['string', 'null'], format: date-time, description: 'Optional earning window end (UTC, exclusive); after startsAt.' }
+    ProgramVersion:
+      type: object
+      required: [programVersionId, versionNumber, name, description, earningRule, rewardThreshold, termsAndConditions, startsAt, endsAt, effectiveFrom, effectiveTo, createdBy, createdAt]
+      description: Immutable once the program has been activated. effectiveFrom/effectiveTo are null while the program is a DRAFT.
+      properties:
+        programVersionId: { type: string, format: uuid }
+        versionNumber: { type: integer, minimum: 1 }
+        name: { type: string }
+        description: { type: ['string', 'null'] }
+        earningRule: { $ref: '#/components/schemas/EarningRule' }
+        rewardThreshold: { type: integer }
+        termsAndConditions: { type: ['string', 'null'] }
+        startsAt: { type: ['string', 'null'], format: date-time }
+        endsAt: { type: ['string', 'null'], format: date-time }
+        effectiveFrom: { type: ['string', 'null'], format: date-time }
+        effectiveTo: { type: ['string', 'null'], format: date-time }
+        createdBy: { type: string, format: uuid }
+        createdAt: { type: string, format: date-time }
+    StatusChange:
+      type: object
+      required: [status, changedAt, changedBy]
+      properties:
+        status: { $ref: '#/components/schemas/ProgramStatus' }
+        changedAt: { type: string, format: date-time }
+        changedBy: { type: string, format: uuid }
+    Program:
+      type: object
+      required: [programId, businessId, type, status, everActivated, etag, currentVersion, versionCount, createdAt, updatedAt]
+      properties:
+        programId: { type: string, format: uuid }
+        businessId: { type: string, format: uuid }
+        type: { $ref: '#/components/schemas/LoyaltyType' }
+        status: { $ref: '#/components/schemas/ProgramStatus' }
+        everActivated: { type: boolean, description: 'Once true, the type is locked and the program can never be deleted.' }
+        etag: { type: string, description: 'Same value as the ETag header; send it as If-Match.' }
+        currentVersion: { $ref: '#/components/schemas/ProgramVersion' }
+        versionCount: { type: integer }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    ProgramDetail:
+      allOf:
+        - $ref: '#/components/schemas/Program'
+        - type: object
+          required: [versions, statusHistory]
+          properties:
+            versions: { type: array, description: 'Newest first.', items: { $ref: '#/components/schemas/ProgramVersion' } }
+            statusHistory: { type: array, description: 'Oldest first.', items: { $ref: '#/components/schemas/StatusChange' } }
+    PublicProgram:
+      type: object
+      required: [programId, businessId, name, description, type, earningRule, rewardThreshold, termsAndConditions, startsAt, endsAt]
+      properties:
+        programId: { type: string, format: uuid }
+        businessId: { type: string, format: uuid }
+        name: { type: string }
+        description: { type: ['string', 'null'] }
+        type: { $ref: '#/components/schemas/LoyaltyType' }
+        earningRule: { $ref: '#/components/schemas/EarningRule' }
+        rewardThreshold: { type: integer }
+        termsAndConditions: { type: ['string', 'null'] }
+        startsAt: { type: ['string', 'null'], format: date-time }
+        endsAt: { type: ['string', 'null'], format: date-time }
+    PreviewRequest:
+      type: object
+      required: [type, earningRule, amounts]
+      additionalProperties: false
+      properties:
+        type: { $ref: '#/components/schemas/LoyaltyType' }
+        earningRule: { $ref: '#/components/schemas/EarningRule' }
+        amounts:
+          type: array
+          minItems: 1
+          maxItems: 10
+          items: { $ref: '../shared/common.openapi.yaml#/components/schemas/Money' }
+    PreviewResponse:
+      type: object
+      required: [loyaltyType, results]
+      properties:
+        loyaltyType: { $ref: '#/components/schemas/LoyaltyType' }
+        results:
+          type: array
+          items:
+            type: object
+            required: [amount, outcome, award]
+            properties:
+              amount: { $ref: '../shared/common.openapi.yaml#/components/schemas/Money' }
+              outcome: { type: string, enum: [AWARDED, BELOW_MINIMUM, NOTHING_TO_AWARD] }
+              award: { type: integer, minimum: 0 }
+    LedgerEntry:
+      type: object
+      required: [entryId, accountId, customerId, programId, programVersionId, loyaltyType, entryType, delta, balanceAfter, accountSequence, sourceType, sourceId, reason, actorId, createdAt]
+      description: Append-only; never updated or deleted. A correction is always a new entry.
+      properties:
+        entryId: { type: string, format: uuid }
+        accountId: { type: string, format: uuid }
+        customerId: { type: string, format: uuid }
+        programId: { type: string, format: uuid }
+        programVersionId: { type: string, format: uuid, description: 'The version whose rules produced or govern this entry.' }
+        loyaltyType: { $ref: '#/components/schemas/LoyaltyType' }
+        entryType: { $ref: '#/components/schemas/EntryType' }
+        delta: { type: integer, description: 'Signed change in points or stamps.' }
+        balanceAfter: { type: integer, description: 'May be negative after a reversal (ADR-010 §5).' }
+        accountSequence: { type: integer, minimum: 1 }
+        sourceType: { $ref: '#/components/schemas/SourceType' }
+        sourceId: { type: string, format: uuid, description: 'The purchaseId, adjustmentId or holdId.' }
+        reason: { type: ['string', 'null'], description: 'Adjustment reason or reversal reason code.' }
+        actorId: { type: ['string', 'null'], format: uuid, description: 'Staff member for adjustments; null for event-driven entries.' }
+        createdAt: { type: string, format: date-time }
+    LedgerPage:
+      allOf:
+        - $ref: '../shared/common.openapi.yaml#/components/schemas/PageMetadata'
+        - type: object
+          required: [items]
+          properties:
+            items: { type: array, items: { $ref: '#/components/schemas/LedgerEntry' } }
+    MyLedgerEntry:
+      type: object
+      required: [entryId, entryType, loyaltyType, delta, balanceAfter, sourceType, sourceId, reason, createdAt]
+      description: The customer's view (04 §8); no staff IDs.
+      properties:
+        entryId: { type: string, format: uuid }
+        entryType: { $ref: '#/components/schemas/EntryType' }
+        loyaltyType: { $ref: '#/components/schemas/LoyaltyType' }
+        delta: { type: integer }
+        balanceAfter: { type: integer }
+        sourceType: { $ref: '#/components/schemas/SourceType' }
+        sourceId: { type: string, format: uuid }
+        reason: { type: ['string', 'null'] }
+        createdAt: { type: string, format: date-time }
+    MyLedgerPage:
+      allOf:
+        - $ref: '../shared/common.openapi.yaml#/components/schemas/PageMetadata'
+        - type: object
+          required: [businessId, items]
+          properties:
+            businessId: { type: string, format: uuid }
+            items: { type: array, items: { $ref: '#/components/schemas/MyLedgerEntry' } }
+    Account:
+      type: object
+      required: [accountId, customerId, programId, loyaltyType, balance, heldBalance, availableBalance, lastActivityAt]
+      description: heldBalance is always 0 until redemption holds exist (Phase 5, ADR-008); availableBalance = balance − heldBalance.
+      properties:
+        accountId: { type: ['string', 'null'], format: uuid, description: 'Null when the customer has no account yet.' }
+        customerId: { type: string, format: uuid }
+        programId: { type: string, format: uuid }
+        loyaltyType: { $ref: '#/components/schemas/LoyaltyType' }
+        balance: { type: integer }
+        heldBalance: { type: integer, minimum: 0 }
+        availableBalance: { type: integer }
+        lastActivityAt: { type: ['string', 'null'], format: date-time }
+    AccountPage:
+      allOf:
+        - $ref: '../shared/common.openapi.yaml#/components/schemas/PageMetadata'
+        - type: object
+          required: [items]
+          properties:
+            items: { type: array, items: { $ref: '#/components/schemas/Account' } }
+    CustomerAccount:
+      allOf:
+        - $ref: '#/components/schemas/Account'
+        - type: object
+          required: [rewardThreshold, recentEntries]
+          properties:
+            rewardThreshold: { type: integer }
+            recentEntries: { type: array, maxItems: 10, description: 'Newest first.', items: { $ref: '#/components/schemas/LedgerEntry' } }
+    Progress:
+      type: object
+      required: [current, target, remaining, percent]
+      description: 'current = max(availableBalance, 0); remaining = max(target − current, 0); percent = min(100, floor(100 × current ÷ target)).'
+      properties:
+        current: { type: integer, minimum: 0 }
+        target: { type: integer, minimum: 1 }
+        remaining: { type: integer, minimum: 0 }
+        percent: { type: integer, minimum: 0, maximum: 100 }
+    MyLoyalty:
+      type: object
+      required: [businessId, programId, programName, programStatus, loyaltyType, balance, availableBalance, rewardThreshold, progress, earningRule]
+      properties:
+        businessId: { type: string, format: uuid }
+        programId: { type: string, format: uuid }
+        programName: { type: string }
+        programStatus: { type: string, enum: [ACTIVE, INACTIVE], description: 'INACTIVE programs earn nothing but balances stay visible (ADR-010 §8).' }
+        loyaltyType: { $ref: '#/components/schemas/LoyaltyType' }
+        balance: { type: integer }
+        availableBalance: { type: integer }
+        rewardThreshold: { type: integer }
+        progress: { $ref: '#/components/schemas/Progress' }
+        earningRule: { $ref: '#/components/schemas/EarningRule' }
+    AdjustmentRequest:
+      type: object
+      required: [customerId, delta, reason]
+      additionalProperties: false
+      properties:
+        customerId: { type: string, format: uuid }
+        delta: { type: integer, minimum: -10000, maximum: 10000, not: { const: 0 } }
+        reason: { type: string, minLength: 5, maxLength: 500 }
+    LoyaltySummary:
+      type: object
+      required: [program, accounts, outstandingBalance, last30Days]
+      properties:
+        program:
+          oneOf:
+            - type: 'null'
+            - type: object
+              required: [programId, name, type, status]
+              properties:
+                programId: { type: string, format: uuid }
+                name: { type: string }
+                type: { $ref: '#/components/schemas/LoyaltyType' }
+                status: { $ref: '#/components/schemas/ProgramStatus' }
+        accounts: { type: integer, minimum: 0 }
+        outstandingBalance: { type: integer, description: 'Sum of all account balances.' }
+        last30Days:
+          type: object
+          required: [awards, awarded, reversals, reversed, adjustments, adjusted]
+          properties:
+            awards: { type: integer, description: 'Number of EARN entries.' }
+            awarded: { type: integer, description: 'Sum of EARN deltas.' }
+            reversals: { type: integer }
+            reversed: { type: integer, description: 'Sum of |REVERSAL deltas|.' }
+            adjustments: { type: integer }
+            adjusted: { type: integer, description: 'Net sum of ADJUSTMENT deltas.' }

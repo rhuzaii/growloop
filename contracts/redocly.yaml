@@ -21,3 +21,5 @@ apis:
     root: customer/openapi.yaml
   purchase:
     root: purchase/openapi.yaml
+  loyalty:
+    root: loyalty/openapi.yaml

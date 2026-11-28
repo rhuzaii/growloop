@@ -131,6 +131,8 @@ Producer: Purchase. Consumers: Loyalty, Customer summary.
 - `accountSequence` increases by exactly 1 per entry on the account. Consumers apply events in sequence order and treat gaps as transient.
 - The original `LoyaltyAwarded` fields (`purchaseId`, `amountAwarded`, `newBalance`) are replaced by `sourceId`, `delta` and `balanceAfter`. This is acceptable because nothing had been implemented yet.
 - PRD names `LoyaltyPointsAwarded`, `StampAwarded` and `LoyaltyUpdated` are represented by `LoyaltyAwarded` plus `loyaltyType`.
+- **[Phase 4]** Schemas: `contracts/events/loyalty/LoyaltyAwarded|LoyaltyReversed|LoyaltyAdjusted.v1.schema.json`. **[Phase 4 L2]** `LoyaltyRedeemed` is transcribed with holds in Phase 5. Envelope `causationId` = the purchase event's `eventId` for EARN/REVERSAL.
+- **[Phase 4 L7]** Purchase outcomes recorded by Loyalty: `AWARDED`, `BELOW_MINIMUM`, `NOTHING_TO_AWARD` (replaces `NOT_ELIGIBLE`), `NO_ACTIVE_PROGRAM`, `OUTSIDE_PROGRAM_WINDOW`, `CANCELLED_BEFORE_AWARD`; cancellation outcomes `REVERSED`, `NO_AWARD_TO_REVERSE`, `CANCELLATION_RECORDED_BEFORE_PURCHASE` (`contracts/loyalty/README.md` §1).
 
 ### `RewardUnlocked` v1 **[Changed: ADR-007 — producer is Rewards, one event per specific reward]**
 ```json

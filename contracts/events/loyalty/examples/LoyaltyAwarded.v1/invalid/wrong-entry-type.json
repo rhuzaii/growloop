@@ -1,0 +1,16 @@
+{
+  "ledgerEntryId": "8b9c0d1e-2f3a-4b4c-9d5e-6f7a8b9c0d1e",
+  "accountId": "7a8b9c0d-1e2f-4a3b-8c4d-5e6f7a8b9c0d",
+  "customerId": "0b9a7f43-2c1d-4e8a-b6f5-7d3e2a1c9b08",
+  "businessId": "1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f",
+  "programId": "5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b",
+  "programVersionId": "6f7a8b9c-0d1e-4f2a-9b3c-4d5e6f7a8b9c",
+  "loyaltyType": "STAMPS",
+  "postedAt": "2026-11-28T10:15:01Z",
+  "entryType": "REVERSAL",
+  "delta": 1,
+  "balanceAfter": 3,
+  "accountSequence": 3,
+  "sourceType": "PURCHASE",
+  "sourceId": "9d8c7b6a-5f4e-4d3c-8b2a-190817263544"
+}
