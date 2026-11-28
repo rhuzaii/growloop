@@ -17,6 +17,14 @@ Foundation only:
 
 **No business functionality is implemented yet.**
 
+## Phase 3 addition (business-user search)
+- `GET /api/v1/customers` and `GET /api/v1/customers/{customerId}` for OWNER, MANAGER and STAFF of the token's business.
+- **Owners and managers** get the FULL view and can browse.
+- **Staff** get the LIMITED view (number masked to the last four digits) and must search with at least 3 characters (`400 SEARCH_TERM_TOO_SHORT`).
+- **Search** matches the name, phone digits or customer ID. `ids=` (up to 100) lets the Business Portal show names next to purchases.
+- **Isolation:** only customers with a membership in that business are visible; others are `404 CUSTOMER_NOT_FOUND`.
+- **Summary fields** (`totalPurchases`, `lastPurchaseAt`, `loyaltyType`, `loyaltyBalance`) are `null` until the Phase 4 summary projection (D3).
+
 ## Phase 2 status
 **Phase 2: implemented.** Authenticated registration (customerId = token `sub`), verified mobile number from Identity (OI-1, never from the client), join by slug through Business's public lookup, idempotent memberships, consents and preferences, profile updates (merge semantics), `CustomerRegistered` through the transactional outbox to `growloop.customer.events.v1` (topic + DLT owned and created here). Flyway `V1__customer_schema.sql`. Tests: `CustomerRegistrationIT` (real Kafka + PostgreSQL).
 

@@ -1,6 +1,6 @@
 import { request } from './http';
 import type {
-  CustomerProfile, CustomerRegistration, OtpRequestResponse, Preferences, PublicBusiness, RegisterCustomerRequest, TokenResponse,
+  CustomerProfile, CustomerPurchasePage, CustomerRegistration, OtpRequestResponse, Preferences, PublicBusiness, RegisterCustomerRequest, TokenResponse,
 } from './types';
 
 /** One function per contract operation used by this portal. The mobile number is never sent to Customer Service. */
@@ -17,6 +17,9 @@ export const api = {
   preferences: () => request<Preferences>('/api/v1/customers/me/preferences'),
   updatePreferences: (marketingConsent: boolean) =>
     request<Preferences>('/api/v1/customers/me/preferences', { method: 'PUT', body: { marketingConsent } }),
+  /** The caller's own purchases at one café (contracts/purchase). businessId is a selection the server re-checks. */
+  myPurchases: (businessId: string, page = 0) =>
+    request<CustomerPurchasePage>(`/api/v1/customers/me/purchases?businessId=${encodeURIComponent(businessId)}&page=${page}&size=20`),
 };
 
 /** Version of the customer terms shown in this portal (must match Customer Service's CUSTOMER_TERMS_VERSION). */

@@ -8,6 +8,11 @@ import { DashboardLayout } from '../features/dashboard/DashboardLayout';
 import { OverviewPage } from '../features/dashboard/OverviewPage';
 import { SettingsPage } from '../features/dashboard/SettingsPage';
 import { StaffPage } from '../features/dashboard/StaffPage';
+import { CustomerDetailPage } from '../features/customers/CustomerDetailPage';
+import { CustomersPage } from '../features/customers/CustomersPage';
+import { PurchaseDetailPage } from '../features/purchases/PurchaseDetailPage';
+import { PurchasesPage } from '../features/purchases/PurchasesPage';
+import { RecordPurchasePage } from '../features/purchases/RecordPurchasePage';
 import { AppShell } from './AppShell';
 import { NotFound } from './pages';
 
@@ -28,6 +33,11 @@ export const routes: RouteObject[] = [
     element: <DashboardLayout />,
     children: [
       { index: true, element: <OverviewPage /> },
+      { path: 'purchases', element: <PurchasesPage /> },
+      { path: 'purchases/new', element: <RecordPurchasePage /> },
+      { path: 'purchases/:purchaseId', element: <PurchaseDetailPage /> },
+      { path: 'customers', element: <CustomersPage /> },
+      { path: 'customers/:customerId', element: <CustomerDetailPage /> },
       { path: 'staff', element: <StaffPage /> },
       { path: 'settings', element: <SettingsPage /> },
     ],

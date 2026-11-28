@@ -6,7 +6,28 @@
 Manual purchase recording, items, cancellation, Idempotency-Key enforcement, PurchaseCreated/PurchaseCancelled via outbox, customer-link projection.
 
 Binding decisions: ADR-006, ADR-010, ADR-011. Contracts: `docs/product/04_API_CONTRACTS.md`, `05_EVENT_CONTRACTS.md`.
-Its OpenAPI document (`contracts/purchase/openapi.yaml`) is written at the start of Phase 3 (OI-5).
+Contract: `contracts/purchase/openapi.yaml`; events `contracts/events/purchase/` (Phase 3, decisions D1–D9).
+
+## Phase 3 status (purchase management)
+- **API, through the Gateway:**
+  - `POST /api/v1/purchases`: OWNER, MANAGER, STAFF; Idempotency-Key required.
+  - `GET /api/v1/purchases`: OWNER/MANAGER see all purchases; STAFF see today's (Asia/Kolkata) or one customer's.
+  - `GET /api/v1/purchases/{id}`: same business, or the customer who made it.
+  - `POST /api/v1/purchases/{id}/cancel`: OWNER, MANAGER; reason code required.
+  - `GET /api/v1/customers/me/purchases`: the customer's own history.
+- **Tenant scope:** the business comes only from the token's `business_id`. A body with `businessId` (or any unknown field) is `400`. Another café's purchase is `404`.
+- **Customer check:** uses only the local `customer_business_links` projection. A missing link is the retryable `409 CUSTOMER_LINK_PENDING` (`Retry-After: 2`); a non-ACTIVE link is `422`.
+- **Money:** INR only, two decimals, never rounded, `0 < amount ≤ PURCHASE_MAX_AMOUNT`, and items must add up exactly (ADR-010 §1).
+- **Idempotency:** `idempotency_records` are scoped by business and route and kept 24 hours.
+  - A PostgreSQL advisory lock gives `409 IDEMPOTENCY_KEY_IN_PROGRESS` while a request with the same key is running.
+  - The same key and body replays the stored response with `Idempotent-Replayed: true`; a different body is `422`.
+- **Cancellation:** `COMPLETED → CANCELLED`, one way. The row is locked, so concurrent cancellations succeed once. The original row is kept; purchases and items have a no-delete trigger.
+- **Events:** `PurchaseCreated` / `PurchaseCancelled` v1 on `growloop.purchase.events.v1`, key = customerId.
+  - Written to `outbox_events` in the same transaction, then published by the relay with retry and backoff; `FAILED` after 10 attempts.
+  - The topic and its DLT are created by this service.
+  - Payloads carry IDs, amounts and statuses only.
+- **Audit:** append-only `audit_log` (`PURCHASE_CREATED`, `PURCHASE_CANCELLED`).
+- **Not here:** no loyalty calculation (Phase 4). `GET /purchases/summary` arrives in Phase 6 (D7).
 
 ## Phase 1 status
 Foundation only:
@@ -24,7 +45,7 @@ Customer-link projection only:
 - `customer_business_links`, an ID-only projection that ignores stale `membershipVersion`s;
 - poison messages go to `growloop.customer.events.v1.dlt`.
 
-There is no business logic and no API yet: every API request is denied.
+Phase 3 replaced the deny-all API with the purchase endpoints above.
 
 ## Configuration
 | Variable | Purpose |
@@ -36,6 +57,10 @@ There is no business logic and no API yet: every API request is denied.
 | `SPRING_PROFILES_ACTIVE` | `json` for structured ECS logs |
 | `SPRINGDOC_ENABLED` | `true` to expose generated `/v3/api-docs` and Swagger UI (default `false`) |
 | `KAFKA_BOOTSTRAP_SERVERS` | Kafka brokers (default `localhost:9092`); consumer group `purchase-service-v1` |
+| `JWT_ISSUER` | Expected token issuer, **required** (Phase 3) |
+| `IDENTITY_JWKS_URI` | Identity public keys (default `http://localhost:8081/.well-known/jwks.json`) |
+| `PURCHASE_MAX_AMOUNT` | Largest accepted purchase in INR (default `1000000.00`) |
+| `PURCHASE_BUSINESS_TIME_ZONE` | Calendar for STAFF "today" (default `Asia/Kolkata`) |
 
 ## Run and test
 ```bash

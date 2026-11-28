@@ -22,6 +22,10 @@ spring:
   flyway:
     enabled: true
     locations: classpath:db/migration
+  jackson:
+    deserialization:
+      # A purchase request carries no businessId or staff ID: unknown fields are rejected, not ignored.
+      fail-on-unknown-properties: true
   kafka:
     bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
     consumer:
@@ -36,6 +40,15 @@ spring:
       value-serializer: org.apache.kafka.common.serialization.StringSerializer
       properties:
         enable.idempotence: true
+
+growloop:
+  purchase:
+    issuer: ${JWT_ISSUER:}
+    jwks-uri: ${IDENTITY_JWKS_URI:http://localhost:8081/.well-known/jwks.json}
+    # ADR-010 §1: purchases above this amount are rejected with 422 AMOUNT_TOO_LARGE.
+    max-amount: ${PURCHASE_MAX_AMOUNT:1000000.00}
+    business-time-zone: ${PURCHASE_BUSINESS_TIME_ZONE:Asia/Kolkata}
+    idempotency-ttl: 24h
 
 # Generated API docs are off unless explicitly enabled; the source of truth is contracts/<service>/openapi.yaml.
 springdoc:

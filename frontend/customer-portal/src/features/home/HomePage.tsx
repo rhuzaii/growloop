@@ -5,7 +5,7 @@ import { api } from '../../lib/api/endpoints';
 import { errorMessage, isApiError } from '../../lib/api/problem';
 import { knownCafes } from '../../lib/cafes';
 
-/** Customer dashboard shell. Balances, rewards and history arrive with the loyalty and rewards phases. */
+/** Customer dashboard shell. Purchases are shown from Phase 3; balances and rewards arrive in Phases 4–5. */
 export function HomePage() {
   const profile = useQuery({ queryKey: ['me'], queryFn: api.me, retry: false });
   if (profile.isPending) return <Spinner />;
@@ -26,6 +26,7 @@ export function HomePage() {
                 <p className="font-medium">{names.get(m.businessId) ?? 'Café'}</p>
                 <p className="text-xs text-muted">Member since {new Date(m.joinedAt).toLocaleDateString()}</p>
                 <p className="mt-2 text-sm text-muted">Your stamps and rewards will appear here soon.</p>
+                <Link className="mt-2 inline-block text-sm text-brand-700 underline" to={`/home/purchases?cafe=${m.businessId}`}>Your purchases</Link>
               </li>
             ))}
           </ul>

@@ -174,7 +174,8 @@ class CustomerRegistrationIT {
         mvc.perform(get("/api/v1/customers/me")).andExpect(status().isUnauthorized());
         mvc.perform(get("/api/v1/customers/me").header(HttpHeaders.AUTHORIZATION, "Bearer " + Stubs.staffToken(a, UUID.randomUUID())))
                 .andExpect(status().isForbidden());
-        mvc.perform(get("/api/v1/customers").header(HttpHeaders.AUTHORIZATION, "Bearer " + Stubs.staffToken(a, UUID.randomUUID())))
+        // Business-user search exists from Phase 3, but never for a customer token.
+        mvc.perform(get("/api/v1/customers").header(HttpHeaders.AUTHORIZATION, "Bearer " + Stubs.customerToken(a)))
                 .andExpect(status().isForbidden());
     }
 

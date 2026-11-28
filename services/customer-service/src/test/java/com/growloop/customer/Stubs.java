@@ -45,7 +45,11 @@ final class Stubs {
     }
 
     static String staffToken(UUID userId, UUID businessId) {
-        return token(userId, "STAFF", List.of("ROLE_OWNER"), businessId);
+        return staffToken(userId, businessId, "OWNER");
+    }
+
+    static String staffToken(UUID userId, UUID businessId, String role) {
+        return token(userId, "STAFF", List.of("ROLE_" + role), businessId);
     }
 
     private static String token(UUID subject, String type, List<String> authorities, UUID businessId) {

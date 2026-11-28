@@ -17,7 +17,7 @@ KAFKA_BOOTSTRAP_SERVERS ?= localhost:9092
         infra-up infra-down infra-reset infra-ps infra-logs infra-verify \
         build build-backend build-frontend build-service test test-unit test-integration test-frontend \
         contracts-validate lint e2e ci \
-        run-gateway run-identity run-business run-customer run-purchase run-loyalty run-rewards \
+        run-gateway run-identity run-business run-customer run-purchase run-loyalty run-rewards purchase-events \
         dev-business-portal dev-customer-portal dev-portals clean
 
 help: ## List commands
@@ -110,13 +110,18 @@ run-customer: ## Run customer-service on :8083
 	$(call run_service,customer-service,DATABASE_URL=jdbc:postgresql://localhost:$(POSTGRES_PORT)/customer_db DATABASE_USERNAME=customer_svc DATABASE_PASSWORD='$(CUSTOMER_DB_PASSWORD)' KAFKA_BOOTSTRAP_SERVERS=$(KAFKA_BOOTSTRAP_SERVERS) JWT_ISSUER='$(JWT_ISSUER)' SERVICE_CLIENT_SECRET='$(CUSTOMER_SERVICE_CLIENT_SECRET)' CUSTOMER_TERMS_VERSION='$(CUSTOMER_TERMS_VERSION)')
 
 run-purchase: ## Run purchase-service on :8084
-	$(call run_service,purchase-service,DATABASE_URL=jdbc:postgresql://localhost:$(POSTGRES_PORT)/purchase_db DATABASE_USERNAME=purchase_svc DATABASE_PASSWORD='$(PURCHASE_DB_PASSWORD)' KAFKA_BOOTSTRAP_SERVERS=$(KAFKA_BOOTSTRAP_SERVERS))
+	$(call run_service,purchase-service,DATABASE_URL=jdbc:postgresql://localhost:$(POSTGRES_PORT)/purchase_db DATABASE_USERNAME=purchase_svc DATABASE_PASSWORD='$(PURCHASE_DB_PASSWORD)' KAFKA_BOOTSTRAP_SERVERS=$(KAFKA_BOOTSTRAP_SERVERS) JWT_ISSUER='$(JWT_ISSUER)' PURCHASE_MAX_AMOUNT='$(PURCHASE_MAX_AMOUNT)')
 
 run-loyalty: ## Run loyalty-service on :8085
 	$(call run_service,loyalty-service,DATABASE_URL=jdbc:postgresql://localhost:$(POSTGRES_PORT)/loyalty_db DATABASE_USERNAME=loyalty_svc DATABASE_PASSWORD='$(LOYALTY_DB_PASSWORD)' KAFKA_BOOTSTRAP_SERVERS=$(KAFKA_BOOTSTRAP_SERVERS))
 
 run-rewards: ## Run rewards-service on :8086
 	$(call run_service,rewards-service,DATABASE_URL=jdbc:postgresql://localhost:$(POSTGRES_PORT)/rewards_db DATABASE_USERNAME=rewards_svc DATABASE_PASSWORD='$(REWARDS_DB_PASSWORD)' KAFKA_BOOTSTRAP_SERVERS=$(KAFKA_BOOTSTRAP_SERVERS))
+
+# ---------- local development helpers ----------
+purchase-events: ## Print every event on growloop.purchase.events.v1 (key = customerId), then exit (read-only)
+	@$(COMPOSE) exec -T kafka /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server localhost:9092 \
+	  --topic growloop.purchase.events.v1 --from-beginning --property print.key=true --timeout-ms 10000 2>/dev/null || true
 
 # ---------- frontend ----------
 dev-business-portal: check-node ## Business Portal dev server on :5173

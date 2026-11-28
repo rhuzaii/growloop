@@ -340,7 +340,7 @@ components:
       type: object
       required: [customerId, currency, amount]
       additionalProperties: false
-      description: At least one of `description` or `items` is required. No businessId, staff ID or timestamp is accepted.
+      description: 'At least one of `description` or `items` is required (ADR-010 §1, Phase 3 D9; enforced by the server with 400 VALIDATION_ERROR on `description`). No businessId, staff ID or timestamp is accepted.'
       properties:
         customerId: { type: string, format: uuid }
         currency: { $ref: '../shared/common.openapi.yaml#/components/schemas/CurrencyCode' }
@@ -354,9 +354,6 @@ components:
           minItems: 1
           maxItems: 50
           items: { $ref: '#/components/schemas/PurchaseItemRequest' }
-      anyOf:
-        - required: [description]
-        - required: [items]
     PurchaseItem:
       type: object
       required: [name, quantity, unitPrice, lineTotal]

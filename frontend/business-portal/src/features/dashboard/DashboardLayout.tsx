@@ -54,8 +54,10 @@ export function DashboardLayout() {
         </div>
       </header>
       <div className="mx-auto grid max-w-6xl gap-6 px-6 py-6 md:grid-cols-[200px_1fr]">
-        <nav aria-label="Main">
+        <nav aria-label="Main" className="flex gap-1 overflow-x-auto md:block">
           <NavLink to="/app" end className={link}>Overview</NavLink>
+          <NavLink to="/app/purchases" className={link}>Purchases</NavLink>
+          <NavLink to="/app/customers" className={link}>Customers</NavLink>
           {canManage && <NavLink to="/app/staff" className={link}>Staff</NavLink>}
           {canManage && <NavLink to="/app/settings" className={link}>Settings</NavLink>}
         </nav>

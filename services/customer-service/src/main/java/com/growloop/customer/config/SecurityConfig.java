@@ -13,7 +13,10 @@ import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.web.SecurityFilterChain;
 
-/** Phase 2: customer self-service endpoints only (ROLE_CUSTOMER). Staff search arrives in Phase 3. */
+/**
+ * Customer self-service (ROLE_CUSTOMER) and, from Phase 3, business-user search (OWNER, MANAGER, STAFF; the business
+ * comes from the token and the STAFF limits are applied in CustomerDirectoryService).
+ */
 @Configuration(proxyBeanMethods = false)
 public class SecurityConfig {
 
@@ -24,6 +27,8 @@ public class SecurityConfig {
                         .requestMatchers("/actuator/health", "/actuator/health/**", "/actuator/info").permitAll()
                         .requestMatchers("/api/v1/customers/register", "/api/v1/customers/me", "/api/v1/customers/me/preferences")
                         .hasAuthority("ROLE_CUSTOMER")
+                        .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/v1/customers", "/api/v1/customers/*")
+                        .hasAnyAuthority("ROLE_OWNER", "ROLE_MANAGER", "ROLE_STAFF")
                         .anyRequest().denyAll())
                 .oauth2ResourceServer(rs -> rs
                         .jwt(jwt -> jwt.decoder(decoder).jwtAuthenticationConverter(new GrowLoopJwtAuthenticationConverter()))

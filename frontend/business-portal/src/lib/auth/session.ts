@@ -110,3 +110,19 @@ export async function logout(): Promise<void> {
   }).catch(() => undefined);
   clearSession();
 }
+
+/**
+ * The signed-in user's ID (the access token's `sub`), for display only, e.g. "You" next to a purchase. Never used
+ * for authorization: every service validates the token itself.
+ */
+export function currentUserId(token: string | null = state.accessToken): string | null {
+  const payload = token?.split('.')[1];
+  if (!payload) return null;
+  try {
+    const json = atob(payload.replace(/-/g, '+').replace(/_/g, '/')) as string;
+    const sub = (JSON.parse(json) as { sub?: unknown }).sub;
+    return typeof sub === 'string' ? sub : null;
+  } catch {
+    return null;
+  }
+}

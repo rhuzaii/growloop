@@ -5,9 +5,9 @@ Café-focused customer loyalty and engagement platform (B2B2C). Its parts:
 - a mobile-first, QR-accessible **Customer Portal**;
 - seven independently deployable **Spring Boot microservices**, each owning its own database.
 
-> **Status: Phase 2 (identity, business and customer foundation).** Owner registration, staff activation, sign-in,
-> active-business selection, customer OTP onboarding and the `CustomerRegistered` event work end to end through the Gateway.
-> Purchases, loyalty and rewards arrive in Phases 3–5.
+> **Status: Phase 3 (purchase management).** Phase 2 delivered owner registration, staff activation, sign-in, café selection
+> and customer OTP onboarding. Phase 3 adds recording purchases, history, owner/manager cancellation, idempotency, and
+> `PurchaseCreated`/`PurchaseCancelled` events, end to end through the Gateway. Loyalty and rewards arrive in Phases 4–5.
 > Product truth: [`docs/product/00_ORIGINAL_GROWLOOP_PRD.md`](docs/product/00_ORIGINAL_GROWLOOP_PRD.md).
 > Approved architecture: [`docs/decisions/`](docs/decisions/README.md) (ADR-001…014) and the frozen v1 contracts in
 > [`docs/product/04_API_CONTRACTS.md`](docs/product/04_API_CONTRACTS.md) / [`05_EVENT_CONTRACTS.md`](docs/product/05_EVENT_CONTRACTS.md).
@@ -75,6 +75,12 @@ make dev-portals    # Business Portal http://localhost:5173 · Customer Portal h
    **Development OTP:** no SMS is sent; the code is the `GROWLOOP_DEV_OTP` value in your `.env`.
 
 End-to-end tests against this running stack: `set -a; source .env; set +a; make e2e`.
+
+## Try the Phase 3 journeys locally
+
+Also run `make run-purchase`. Then follow [`docs/testing/PHASE_3_MANUAL_TESTING_GUIDE.md`](docs/testing/PHASE_3_MANUAL_TESTING_GUIDE.md):
+staff record a purchase under **Purchases → Record purchase**; owners and managers cancel it from its details page; the customer
+sees it under **Purchases** in the Customer Portal; `make purchase-events` prints the published events.
 
 > **Port conflicts:** if PostgreSQL or Redis already runs on your machine, change `POSTGRES_PORT` / `REDIS_PORT` /
 > `KAFKA_PORT` in your local `.env` (for example 15432 / 16379), then run `make infra-up` again. The `make run-*`

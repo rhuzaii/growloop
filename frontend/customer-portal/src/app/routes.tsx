@@ -4,6 +4,7 @@ import { LoginPage } from '../features/auth/LoginPage';
 import { HomeLayout } from '../features/home/HomeLayout';
 import { HomePage } from '../features/home/HomePage';
 import { ProfilePage } from '../features/home/ProfilePage';
+import { PurchasesPage } from '../features/home/PurchasesPage';
 import { JoinPage } from '../features/join/JoinPage';
 import { AppShell } from './AppShell';
 import { NotFound } from './pages';
@@ -20,6 +21,7 @@ export const routes: RouteObject[] = [
         element: <HomeLayout />,
         children: [
           { index: true, element: <HomePage /> },
+          { path: 'purchases', element: <PurchasesPage /> },
           { path: 'profile', element: <ProfilePage /> },
         ],
       },

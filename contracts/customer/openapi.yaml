@@ -378,7 +378,11 @@ components:
       oneOf:
         - $ref: '#/components/schemas/BusinessCustomerFull'
         - $ref: '#/components/schemas/BusinessCustomerLimited'
-      discriminator: { propertyName: view }
+      discriminator:
+        propertyName: view
+        mapping:
+          FULL: '#/components/schemas/BusinessCustomerFull'
+          LIMITED: '#/components/schemas/BusinessCustomerLimited'
     BusinessCustomerPage:
       allOf:
         - $ref: '../shared/common.openapi.yaml#/components/schemas/PageMetadata'
