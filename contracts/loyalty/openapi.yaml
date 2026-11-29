@@ -40,6 +40,8 @@ tags:
     description: Customer loyalty accounts and the ledger, for business users.
   - name: customer
     description: The calling customer's own loyalty.
+  - name: internal
+    description: '[Phase 5] Service-to-service only (ADR-008); never routed by the Gateway.'
 paths:
   /api/v1/loyalty/programs:
     get:
@@ -502,6 +504,156 @@ paths:
         '403': { $ref: '../shared/common.openapi.yaml#/components/responses/Forbidden' }
         '409': { $ref: '#/components/responses/LinkPending' }
 
+  # ---------------- Internal: redemption holds (Phase 5, ADR-008). Never routed by the Gateway. ----------------
+  /internal/v1/loyalty/holds:
+    post:
+      tags: [internal]
+      operationId: createHold
+      summary: Reserve loyalty balance for a redemption (rewards-service only)
+      description: |
+        ADR-008. `holdId` is always the Rewards `redemptionId`; the call is idempotent on it. The account row is locked
+        (`SELECT … FOR UPDATE`) and the hold, `held_total` and the audit row are written in one transaction, so concurrent
+        holds cannot over-commit the balance. Succeeds only if `availableBalance = balance − heldTotal ≥ amount`.
+        A hold is allowed on the business's activated program whether it is ACTIVE or INACTIVE (P-22).
+        Holds never change the posted balance and emit no event. Loyalty never expires or releases a hold by itself.
+      servers: [ { url: 'http://loyalty-service:8085', description: Internal network } ]
+      security:
+        - serviceToken: [loyalty.holds]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateHoldRequest' }
+            examples:
+              default: { value: { holdId: 9c0d1e2f-3a4b-4c5d-8e6f-7a8b9c0d1e2f, customerId: 0b9a7f43-2c1d-4e8a-b6f5-7d3e2a1c9b08, businessId: 1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f, loyaltyType: STAMPS, amount: 5 } }
+      responses:
+        '201':
+          description: Hold created (HELD).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Hold' }
+              examples:
+                default: { value: { holdId: 9c0d1e2f-3a4b-4c5d-8e6f-7a8b9c0d1e2f, status: HELD, customerId: 0b9a7f43-2c1d-4e8a-b6f5-7d3e2a1c9b08, businessId: 1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f, accountId: 7a8b9c0d-1e2f-4a3b-8c4d-5e6f7a8b9c0d, loyaltyType: STAMPS, amount: 5, availableBalanceAfter: 1, ledgerEntryId: null, createdAt: '2026-11-29T10:10:00Z', resolvedAt: null } }
+        '200':
+          description: Replay of the same holdId with identical parameters; returns the hold in its current state.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Hold' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '../shared/common.openapi.yaml#/components/responses/Unauthorized' }
+        '403': { $ref: '../shared/common.openapi.yaml#/components/responses/Forbidden' }
+        '409':
+          description: INSUFFICIENT_AVAILABLE_BALANCE, LOYALTY_ACCOUNT_NOT_FOUND or HOLD_RELEASED (holdId was released or tombstoned). Definitive.
+          content: { application/problem+json: { schema: { $ref: '../shared/common.openapi.yaml#/components/schemas/ProblemDetails' } } }
+        '422':
+          description: IDEMPOTENCY_MISMATCH (same holdId, different parameters) or LOYALTY_TYPE_MISMATCH. Definitive.
+          content: { application/problem+json: { schema: { $ref: '../shared/common.openapi.yaml#/components/schemas/ProblemDetails' } } }
+
+  /internal/v1/loyalty/holds/{holdId}:
+    get:
+      tags: [internal]
+      operationId: getHold
+      summary: Current state of a hold, for Rewards recovery and reconciliation
+      description: Returns `status NONE` (with `200`, other fields null) for a holdId Loyalty has never seen, so recovery can tell "never created" from "unknown outcome".
+      servers: [ { url: 'http://loyalty-service:8085', description: Internal network } ]
+      security:
+        - serviceToken: [loyalty.holds]
+      parameters:
+        - $ref: '#/components/parameters/HoldId'
+      responses:
+        '200':
+          description: The hold, or status NONE.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/HoldStatusView' }
+              examples:
+                none: { value: { holdId: 9c0d1e2f-3a4b-4c5d-8e6f-7a8b9c0d1e2f, status: NONE, hold: null } }
+        '401': { $ref: '../shared/common.openapi.yaml#/components/responses/Unauthorized' }
+        '403': { $ref: '../shared/common.openapi.yaml#/components/responses/Forbidden' }
+
+  /internal/v1/loyalty/holds/{holdId}/consume:
+    post:
+      tags: [internal]
+      operationId: consumeHold
+      summary: Turn a hold into the permanent REDEEM debit (rewards-service only)
+      description: |
+        In one transaction: lock the account, post the `REDEEM` ledger entry (`delta = −amount`, `sourceType REDEMPTION_HOLD`,
+        `sourceId = holdId`), decrease `balance` and `held_total`, mark the hold CONSUMED and write `LoyaltyRedeemed` v1 to
+        the outbox. The ledger has a unique REDEEM entry per holdId. Already CONSUMED → `200` with the same entry (idempotent).
+      servers: [ { url: 'http://loyalty-service:8085', description: Internal network } ]
+      security:
+        - serviceToken: [loyalty.holds]
+      parameters:
+        - $ref: '#/components/parameters/HoldId'
+      responses:
+        '200':
+          description: CONSUMED, with the REDEEM ledger entry id and the posted balance after it.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Hold' }
+              examples:
+                default: { value: { holdId: 9c0d1e2f-3a4b-4c5d-8e6f-7a8b9c0d1e2f, status: CONSUMED, customerId: 0b9a7f43-2c1d-4e8a-b6f5-7d3e2a1c9b08, businessId: 1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f, accountId: 7a8b9c0d-1e2f-4a3b-8c4d-5e6f7a8b9c0d, loyaltyType: STAMPS, amount: 5, availableBalanceAfter: 1, ledgerEntryId: 8b9c0d1e-2f3a-4b4c-9d5e-6f7a8b9c0d1e, createdAt: '2026-11-29T10:10:00Z', resolvedAt: '2026-11-29T10:15:03Z' } }
+        '401': { $ref: '../shared/common.openapi.yaml#/components/responses/Unauthorized' }
+        '403': { $ref: '../shared/common.openapi.yaml#/components/responses/Forbidden' }
+        '404':
+          description: HOLD_NOT_FOUND. Definitive.
+          content: { application/problem+json: { schema: { $ref: '../shared/common.openapi.yaml#/components/schemas/ProblemDetails' } } }
+        '409':
+          description: HOLD_RELEASED. Definitive.
+          content: { application/problem+json: { schema: { $ref: '../shared/common.openapi.yaml#/components/schemas/ProblemDetails' } } }
+
+  /internal/v1/loyalty/holds/{holdId}/release:
+    post:
+      tags: [internal]
+      operationId: releaseHold
+      summary: Release a hold, restoring available balance (rewards-service only)
+      description: |
+        Marks the hold RELEASED and decreases `held_total`. Already RELEASED → `200`. An unknown holdId records a RELEASED
+        tombstone and returns `200`, so a delayed create for that holdId can never succeed afterwards (ADR-008).
+      servers: [ { url: 'http://loyalty-service:8085', description: Internal network } ]
+      security:
+        - serviceToken: [loyalty.holds]
+      parameters:
+        - $ref: '#/components/parameters/HoldId'
+      responses:
+        '200':
+          description: RELEASED (or tombstone recorded).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/HoldStatusView' }
+        '401': { $ref: '../shared/common.openapi.yaml#/components/responses/Unauthorized' }
+        '403': { $ref: '../shared/common.openapi.yaml#/components/responses/Forbidden' }
+        '409':
+          description: HOLD_CONSUMED. Definitive.
+          content: { application/problem+json: { schema: { $ref: '../shared/common.openapi.yaml#/components/schemas/ProblemDetails' } } }
+
+  /internal/v1/loyalty/programs/activated:
+    get:
+      tags: [internal]
+      operationId: getActivatedProgramInternal
+      summary: '[Phase 5 R10] Loyalty type of a business''s activated program, for reward validation (rewards-service only)'
+      description: |
+        Lets Rewards check `reward.loyaltyType` against the program type when a reward is created, updated or activated
+        (ADR-007), including before any loyalty event exists. Read-only; Loyalty calls nothing in return.
+      servers: [ { url: 'http://loyalty-service:8085', description: Internal network } ]
+      security:
+        - serviceToken: [loyalty.programs.read]
+      parameters:
+        - { name: businessId, in: query, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: The activated program (ACTIVE or INACTIVE).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ActivatedProgramView' }
+              examples:
+                default: { value: { businessId: 1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f, programId: 5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b, loyaltyType: STAMPS, status: ACTIVE, rewardThreshold: 5 } }
+        '401': { $ref: '../shared/common.openapi.yaml#/components/responses/Unauthorized' }
+        '403': { $ref: '../shared/common.openapi.yaml#/components/responses/Forbidden' }
+        '404':
+          description: NO_LOYALTY_PROGRAM (the business has never activated a program).
+          content: { application/problem+json: { schema: { $ref: '../shared/common.openapi.yaml#/components/schemas/ProblemDetails' } } }
+
 components:
   securitySchemes:
     bearerAuth:
@@ -509,7 +661,22 @@ components:
       scheme: bearer
       bearerFormat: JWT
       description: Staff access token with an active business (`business_id`, `role`), or a customer access token.
+    serviceToken:
+      type: oauth2
+      description: Service token from Identity `/internal/v1/oauth/token`; `aud` must equal `loyalty-service` (ADR-005 §8).
+      flows:
+        clientCredentials:
+          tokenUrl: http://identity-service:8081/internal/v1/oauth/token
+          scopes:
+            loyalty.holds: Create, read, consume and release redemption holds (rewards-service)
+            loyalty.programs.read: Read the activated program's type (rewards-service)
   parameters:
+    HoldId:
+      name: holdId
+      in: path
+      required: true
+      description: The Rewards redemptionId.
+      schema: { type: string, format: uuid }
     EntryTypeFilter:
       name: entryType
       in: query
@@ -542,6 +709,54 @@ components:
         Retry-After: { $ref: '../shared/common.openapi.yaml#/components/headers/RetryAfter' }
       content: { application/problem+json: { schema: { $ref: '../shared/common.openapi.yaml#/components/schemas/ProblemDetails' } } }
   schemas:
+    HoldStatus:
+      type: string
+      enum: [HELD, CONSUMED, RELEASED]
+    CreateHoldRequest:
+      type: object
+      additionalProperties: false
+      required: [holdId, customerId, businessId, loyaltyType, amount]
+      properties:
+        holdId: { type: string, format: uuid, description: The Rewards redemptionId. }
+        customerId: { type: string, format: uuid }
+        businessId: { type: string, format: uuid }
+        loyaltyType: { $ref: '#/components/schemas/LoyaltyType' }
+        amount: { type: integer, minimum: 1, maximum: 100000, description: The reward's requiredBalance. }
+    Hold:
+      type: object
+      required: [holdId, status, customerId, businessId, accountId, loyaltyType, amount, availableBalanceAfter, ledgerEntryId, createdAt, resolvedAt]
+      properties:
+        holdId: { type: string, format: uuid }
+        status: { $ref: '#/components/schemas/HoldStatus' }
+        customerId: { type: string, format: uuid }
+        businessId: { type: string, format: uuid }
+        accountId: { type: string, format: uuid }
+        loyaltyType: { $ref: '#/components/schemas/LoyaltyType' }
+        amount: { type: integer, minimum: 1 }
+        availableBalanceAfter: { type: integer, description: Account availableBalance right after this call. }
+        ledgerEntryId: { type: ['string', 'null'], format: uuid, description: The REDEEM entry; set only when CONSUMED. }
+        createdAt: { type: string, format: date-time }
+        resolvedAt: { type: ['string', 'null'], format: date-time, description: When the hold became CONSUMED or RELEASED. }
+    HoldStatusView:
+      type: object
+      required: [holdId, status, hold]
+      properties:
+        holdId: { type: string, format: uuid }
+        status: { type: string, enum: [HELD, CONSUMED, RELEASED, NONE] }
+        hold:
+          description: Null for NONE and for a release tombstone.
+          oneOf:
+            - $ref: '#/components/schemas/Hold'
+            - type: 'null'
+    ActivatedProgramView:
+      type: object
+      required: [businessId, programId, loyaltyType, status, rewardThreshold]
+      properties:
+        businessId: { type: string, format: uuid }
+        programId: { type: string, format: uuid }
+        loyaltyType: { $ref: '#/components/schemas/LoyaltyType' }
+        status: { $ref: '#/components/schemas/ProgramStatus' }
+        rewardThreshold: { type: integer, minimum: 1 }
     LoyaltyType:
       type: string
       enum: [STAMPS, POINTS]
@@ -551,7 +766,7 @@ components:
     EntryType:
       type: string
       enum: [EARN, REVERSAL, ADJUSTMENT, REDEEM]
-      description: REDEEM is posted from Phase 5 (ADR-008). The UI labels combine it with loyaltyType, e.g. "Stamp earned".
+      description: REDEEM is posted when Rewards consumes a hold (Phase 5, ADR-008); sourceType REDEMPTION_HOLD. The UI labels combine it with loyaltyType, e.g. "Stamp earned".
     SourceType:
       type: string
       enum: [PURCHASE, ADJUSTMENT, REDEMPTION_HOLD]
@@ -735,7 +950,7 @@ components:
     Account:
       type: object
       required: [accountId, customerId, programId, loyaltyType, balance, heldBalance, availableBalance, lastActivityAt]
-      description: heldBalance is always 0 until redemption holds exist (Phase 5, ADR-008); availableBalance = balance − heldBalance.
+      description: '[Phase 5] heldBalance = sum of HELD redemption holds (ADR-008); availableBalance = balance − heldBalance.'
       properties:
         accountId: { type: ['string', 'null'], format: uuid, description: 'Null when the customer has no account yet.' }
         customerId: { type: string, format: uuid }

@@ -3,3 +3,8 @@
 identity/openapi.yaml:
   operation-4xx-response:
     - '#/paths/~1.well-known~1jwks.json/get/responses'
+# 04 §9 paths (ADR-008/009): literal segments `me` and `redemptions` take precedence over `{rewardId}` in the router,
+# and rewardId is a UUID, so `/rewards/redemptions/{id}` and `/rewards/{rewardId}/activate` never collide in practice.
+rewards/openapi.yaml:
+  no-ambiguous-paths:
+    - '#/paths/~1api~1v1~1rewards~1redemptions~1{redemptionId}'

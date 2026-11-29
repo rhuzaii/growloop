@@ -1,0 +1,940 @@
+openapi: 3.1.1
+info:
+  title: GrowLoop Rewards Service
+  version: 1.0.0
+  description: |
+    Owner: Person B (Business Portal reward screens: Person A). Reward catalogue, eligibility, unlocked reward instances
+    (the customer wallet), redemption with a one-time code, two-step staff verification, and in-app reward notifications.
+    Transcribes 04 §9 for Phase 5 (ADR-007, ADR-008, ADR-009, ADR-011, ADR-013) with the Phase 5 decisions R1–R14
+    (`contracts/rewards/README.md`, approved 2026-11-29). Event consumption, the redemption protocol and recovery are specified in
+    `contracts/rewards/README.md`; events in `contracts/events/reward/`.
+
+    **Tenant scope.** Business users act only on the business in the token's `business_id` claim; no request carries a
+    `businessId` for them, and unknown body fields are rejected (`400 VALIDATION_ERROR`). Customers act only on `sub`;
+    their `businessId` selection is checked against Rewards' customer-link projection (ADR-006). A resource of another
+    business answers exactly like a missing one (`404`).
+
+    **Roles (ADR-011 §3).**
+
+    | Operation | OWNER | MANAGER | STAFF | CUSTOMER |
+    |---|:-:|:-:|:-:|:-:|
+    | Create, edit, activate, deactivate, archive rewards; view versions | yes | yes | no | no |
+    | Catalogue (all statuses) and reward detail | yes | yes | yes | no |
+    | Catalogue of ACTIVE in-window rewards with eligibility hints | no | no | no | own cafés |
+    | Wallet (unlocked rewards), own redemptions, request / cancel / re-issue code, notifications | no | no | no | yes |
+    | Verify a code (step 1), redeem (step 2), redemption status | yes | yes | yes | no |
+    | Business redemption history and detail with lifecycle history | yes | yes | no | no |
+
+    **Authority.** Eligibility hints come from a non-authoritative balance projection (ADR-007). A redemption is approved
+    only by Loyalty's authoritative hold (`availableBalance ≥ requiredBalance`, ADR-008). A redemption is REDEEMED only
+    after Loyalty confirms the permanent debit. No endpoint lets a client set a reward instance or redemption status.
+
+    **Codes (ADR-009).** 8 Crockford Base32 characters, shown `XXXX-XXXX`, valid 15 minutes, stored only as
+    `HMAC-SHA256(pepper, businessId:normalizedCode)`. The plain code appears only in the response that issues it.
+servers:
+  - url: http://localhost:8080
+    description: Local Gateway
+tags:
+  - name: catalogue
+    description: Reward catalogue (management by OWNER, MANAGER).
+  - name: wallet
+    description: The calling customer's unlocked rewards, redemptions and notifications.
+  - name: redemption
+    description: Customer redemption requests.
+  - name: verification
+    description: Staff two-step verification and redemption (ADR-009).
+paths:
+  /api/v1/rewards:
+    get:
+      tags: [catalogue]
+      operationId: listRewards
+      summary: Reward catalogue — full for business users; ACTIVE in-window rewards with eligibility hints for customers
+      description: |
+        Business users: every reward of the token's business, filtered by `status` and `q` (case-insensitive name
+        contains, 2–80 characters), newest first. Response items are `Reward`.
+
+        Customers: ACTIVE rewards of the selected café whose validity window includes now, cheapest first. Response items
+        are `CustomerReward`, each with an `eligibility` hint from the projection. `status` and `q` are ignored.
+        Café selection as in ADR-006 (`businessId` optional; several cafés without it → `400 BUSINESS_CONTEXT_REQUIRED`).
+      security: [ { bearerAuth: [] } ]
+      parameters:
+        - { name: businessId, in: query, required: false, description: Customers only (ADR-006 selection)., schema: { type: string, format: uuid } }
+        - { name: status, in: query, required: false, description: Business users only., schema: { $ref: '#/components/schemas/RewardStatus' } }
+        - { name: q, in: query, required: false, description: Business users only; name contains., schema: { type: string, minLength: 2, maxLength: 80 } }
+        - $ref: '../shared/common.openapi.yaml#/components/parameters/Page'
+        - $ref: '../shared/common.openapi.yaml#/components/parameters/Size'
+      responses:
+        '200':
+          description: A page of rewards (`RewardPage` for business users, `CustomerRewardPage` for customers).
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/RewardPage'
+                  - $ref: '#/components/schemas/CustomerRewardPage'
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '../shared/common.openapi.yaml#/components/responses/Unauthorized' }
+        '403': { $ref: '../shared/common.openapi.yaml#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/LinkPending' }
+    post:
+      tags: [catalogue]
+      operationId: createReward
+      summary: Create a reward as DRAFT (OWNER, MANAGER)
+      description: |
+        Creates version 1 with status DRAFT. `loyaltyType` must equal the business's activated program type when one
+        exists (checked with Loyalty, R10); otherwise it is checked again at activation.
+      security: [ { bearerAuth: [] } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RewardRequest' }
+            examples:
+              freeCoffee: { value: { name: Free Cappuccino, description: One regular cappuccino, category: Drinks, rewardType: FREE_ITEM, discountPercent: null, discountAmount: null, loyaltyType: STAMPS, requiredBalance: 5, perCustomerLimit: null, totalLimit: null, validFrom: null, expiresAt: null, redemptionInstructions: Show the code at the counter before paying. } }
+              discount: { value: { name: ₹50 off, description: ₹50 off any order, category: null, rewardType: FIXED_DISCOUNT, discountPercent: null, discountAmount: '50.00', loyaltyType: POINTS, requiredBalance: 100, perCustomerLimit: 2, totalLimit: 500, validFrom: '2026-12-01T00:00:00Z', expiresAt: '2027-01-31T18:29:59Z', redemptionInstructions: null } }
+      responses:
+        '201':
+          description: The DRAFT reward.
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Reward' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '../shared/common.openapi.yaml#/components/responses/Unauthorized' }
+        '403': { $ref: '../shared/common.openapi.yaml#/components/responses/Forbidden' }
+        '422':
+          description: LOYALTY_TYPE_MISMATCH.
+          content: { application/problem+json: { schema: { $ref: '../shared/common.openapi.yaml#/components/schemas/ProblemDetails' } } }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
+
+  /api/v1/rewards/{rewardId}:
+    parameters:
+      - $ref: '#/components/parameters/RewardId'
+    get:
+      tags: [catalogue]
+      operationId: getReward
+      summary: One reward — `Reward` for business users; `CustomerReward` for customers (ACTIVE, in-window, linked café only)
+      security: [ { bearerAuth: [] } ]
+      responses:
+        '200':
+          description: The reward.
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/Reward'
+                  - $ref: '#/components/schemas/CustomerReward'
+        '401': { $ref: '../shared/common.openapi.yaml#/components/responses/Unauthorized' }
+        '403': { $ref: '../shared/common.openapi.yaml#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/RewardNotFound' }
+        '409': { $ref: '#/components/responses/LinkPending' }
+    put:
+      tags: [catalogue]
+      operationId: updateReward
+      summary: Edit a reward (OWNER, MANAGER; `If-Match`)
+      description: |
+        R3: a DRAFT is edited in place (still version 1). For a reward that has ever been activated, every edit creates a
+        new immutable version; earlier versions, unlocks and redemptions keep the version they used. Open redemptions keep
+        the amount already held. `loyaltyType` cannot change once the reward has been activated (`422 REWARD_TYPE_LOCKED`).
+        An ARCHIVED reward cannot be edited.
+      security: [ { bearerAuth: [] } ]
+      parameters:
+        - $ref: '../shared/common.openapi.yaml#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RewardRequest' }
+      responses:
+        '200':
+          description: The reward with its current version.
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Reward' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '../shared/common.openapi.yaml#/components/responses/Unauthorized' }
+        '403': { $ref: '../shared/common.openapi.yaml#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/RewardNotFound' }
+        '409':
+          description: REWARD_INVALID_STATE (archived).
+          content: { application/problem+json: { schema: { $ref: '../shared/common.openapi.yaml#/components/schemas/ProblemDetails' } } }
+        '412':
+          description: PRECONDITION_FAILED (stale `If-Match`).
+          content: { application/problem+json: { schema: { $ref: '../shared/common.openapi.yaml#/components/schemas/ProblemDetails' } } }
+        '422':
+          description: LOYALTY_TYPE_MISMATCH or REWARD_TYPE_LOCKED.
+          content: { application/problem+json: { schema: { $ref: '../shared/common.openapi.yaml#/components/schemas/ProblemDetails' } } }
+        '428':
+          description: PRECONDITION_REQUIRED (`If-Match` missing).
+          content: { application/problem+json: { schema: { $ref: '../shared/common.openapi.yaml#/components/schemas/ProblemDetails' } } }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
+
+  /api/v1/rewards/{rewardId}/activate:
+    parameters:
+      - $ref: '#/components/parameters/RewardId'
+    post:
+      tags: [catalogue]
+      operationId: activateReward
+      summary: DRAFT or INACTIVE → ACTIVE (OWNER, MANAGER)
+      description: |
+        Re-validates the whole configuration and requires the business to have an activated loyalty program of the same
+        `loyaltyType` (checked with Loyalty). `expiresAt` must be in the future. Already ACTIVE → `200` unchanged.
+        Activation never unlocks retroactively (P-20): customers already above the threshold see the reward as eligible.
+      security: [ { bearerAuth: [] } ]
+      responses:
+        '200':
+          description: ACTIVE.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Reward' }
+        '401': { $ref: '../shared/common.openapi.yaml#/components/responses/Unauthorized' }
+        '403': { $ref: '../shared/common.openapi.yaml#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/RewardNotFound' }
+        '409':
+          description: REWARD_INVALID_STATE (archived).
+          content: { application/problem+json: { schema: { $ref: '../shared/common.openapi.yaml#/components/schemas/ProblemDetails' } } }
+        '422':
+          description: REWARD_CONFIGURATION_INVALID (with fieldErrors), NO_LOYALTY_PROGRAM or LOYALTY_TYPE_MISMATCH.
+          content: { application/problem+json: { schema: { $ref: '../shared/common.openapi.yaml#/components/schemas/ProblemDetails' } } }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
+
+  /api/v1/rewards/{rewardId}/deactivate:
+    parameters:
+      - $ref: '#/components/parameters/RewardId'
+    post:
+      tags: [catalogue]
+      operationId: deactivateReward
+      summary: ACTIVE → INACTIVE (OWNER, MANAGER)
+      description: |
+        Stops new unlocks and new redemptions. ISSUED redemptions can no longer be redeemed (ADR-009 step 2 check 5) and
+        are released by expiry or customer cancellation. History is kept. Already INACTIVE → `200` unchanged.
+      security: [ { bearerAuth: [] } ]
+      responses:
+        '200':
+          description: INACTIVE.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Reward' }
+        '401': { $ref: '../shared/common.openapi.yaml#/components/responses/Unauthorized' }
+        '403': { $ref: '../shared/common.openapi.yaml#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/RewardNotFound' }
+        '409':
+          description: REWARD_INVALID_STATE (DRAFT or ARCHIVED).
+          content: { application/problem+json: { schema: { $ref: '../shared/common.openapi.yaml#/components/schemas/ProblemDetails' } } }
+
+  /api/v1/rewards/{rewardId}/archive:
+    parameters:
+      - $ref: '#/components/parameters/RewardId'
+    post:
+      tags: [catalogue]
+      operationId: archiveReward
+      summary: '[Phase 5 R2] DRAFT or INACTIVE → ARCHIVED (OWNER, MANAGER); terminal, hidden from customers, history kept'
+      description: Rewards are never deleted. AVAILABLE wallet entries of an archived reward become EXPIRED. Already ARCHIVED → `200`.
+      security: [ { bearerAuth: [] } ]
+      responses:
+        '200':
+          description: ARCHIVED.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Reward' }
+        '401': { $ref: '../shared/common.openapi.yaml#/components/responses/Unauthorized' }
+        '403': { $ref: '../shared/common.openapi.yaml#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/RewardNotFound' }
+        '409':
+          description: REWARD_INVALID_STATE (ACTIVE — deactivate first).
+          content: { application/problem+json: { schema: { $ref: '../shared/common.openapi.yaml#/components/schemas/ProblemDetails' } } }
+
+  /api/v1/rewards/{rewardId}/versions:
+    parameters:
+      - $ref: '#/components/parameters/RewardId'
+    get:
+      tags: [catalogue]
+      operationId: listRewardVersions
+      summary: '[Phase 5 R3] Configuration history, newest first (OWNER, MANAGER)'
+      security: [ { bearerAuth: [] } ]
+      responses:
+        '200':
+          description: All versions.
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/RewardVersion' } }
+        '401': { $ref: '../shared/common.openapi.yaml#/components/responses/Unauthorized' }
+        '403': { $ref: '../shared/common.openapi.yaml#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/RewardNotFound' }
+
+  /api/v1/rewards/{rewardId}/redemptions:
+    parameters:
+      - $ref: '#/components/parameters/RewardId'
+    post:
+      tags: [redemption]
+      operationId: requestRedemption
+      summary: Customer requests a reward — reserve balance in Loyalty and issue a one-time code
+      description: |
+        ADR-008 flow 1. `Idempotency-Key` required (ADR-011 §1, scope = customer + route); a replay returns the stored
+        response, so the code of a `201` is replayed only within the idempotency window and never re-derived.
+        Checks, in order: customer linked to the reward's café with an ACTIVE membership; reward ACTIVE and in its
+        window; no open redemption of this reward for this customer; `perCustomerLimit` and `totalLimit`; then the
+        authoritative Loyalty hold for `requiredBalance`.
+        No request body.
+      security: [ { bearerAuth: [] } ]
+      parameters:
+        - $ref: '../shared/common.openapi.yaml#/components/parameters/IdempotencyKey'
+      responses:
+        '201':
+          description: ISSUED. The plain code appears only here (and in `/code` re-issues).
+          headers:
+            Idempotent-Replayed: { $ref: '../shared/common.openapi.yaml#/components/headers/IdempotentReplayed' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/IssuedRedemption' }
+              examples:
+                default: { value: { redemptionId: 9c0d1e2f-3a4b-4c5d-8e6f-7a8b9c0d1e2f, status: ISSUED, code: 7K3M-Q9TX, expiresAt: '2026-11-29T10:25:00Z', reward: { rewardId: 3a4b5c6d-7e8f-4a9b-8c0d-1e2f3a4b5c6d, rewardVersionId: 4b5c6d7e-8f9a-4b0c-9d1e-2f3a4b5c6d7e, name: Free Cappuccino, rewardType: FREE_ITEM, discountPercent: null, discountAmount: null, loyaltyType: STAMPS, requiredBalance: 5, redemptionInstructions: Show the code at the counter before paying. } } }
+        '202':
+          description: RESERVING — Loyalty's answer is unknown; poll `GET /api/v1/rewards/me/redemptions/{redemptionId}`.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PendingRedemption' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '../shared/common.openapi.yaml#/components/responses/Unauthorized' }
+        '403': { $ref: '../shared/common.openapi.yaml#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/RewardNotFound' }
+        '409':
+          description: |
+            INSUFFICIENT_AVAILABLE_BALANCE, REDEMPTION_ALREADY_OPEN, REWARD_LIMIT_REACHED, CUSTOMER_MEMBERSHIP_NOT_ACTIVE,
+            CUSTOMER_LINK_PENDING (retryable) or IDEMPOTENCY_KEY_IN_PROGRESS (retryable).
+          headers:
+            Retry-After: { $ref: '../shared/common.openapi.yaml#/components/headers/RetryAfter' }
+          content: { application/problem+json: { schema: { $ref: '../shared/common.openapi.yaml#/components/schemas/ProblemDetails' } } }
+        '422':
+          description: REWARD_NOT_AVAILABLE (inactive, archived, outside window), LOYALTY_TYPE_MISMATCH or IDEMPOTENCY_KEY_REUSED.
+          content: { application/problem+json: { schema: { $ref: '../shared/common.openapi.yaml#/components/schemas/ProblemDetails' } } }
+
+  /api/v1/rewards/me/unlocks:
+    get:
+      tags: [wallet]
+      operationId: listMyUnlocks
+      summary: '[Phase 5 R4] The calling customer''s unlocked reward instances (wallet), newest first'
+      description: Café selection as in ADR-006. Filter by `status`. Statuses are derived by the server; clients cannot change them.
+      security: [ { bearerAuth: [] } ]
+      parameters:
+        - { name: businessId, in: query, required: false, schema: { type: string, format: uuid } }
+        - { name: status, in: query, required: false, schema: { $ref: '#/components/schemas/UnlockStatus' } }
+        - $ref: '../shared/common.openapi.yaml#/components/parameters/Page'
+        - $ref: '../shared/common.openapi.yaml#/components/parameters/Size'
+      responses:
+        '200':
+          description: A page of wallet entries.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UnlockPage' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '../shared/common.openapi.yaml#/components/responses/Unauthorized' }
+        '403': { $ref: '../shared/common.openapi.yaml#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/LinkPending' }
+
+  /api/v1/rewards/me/redemptions:
+    get:
+      tags: [wallet]
+      operationId: listMyRedemptions
+      summary: The calling customer's redemptions (all states), newest first
+      security: [ { bearerAuth: [] } ]
+      parameters:
+        - { name: businessId, in: query, required: false, schema: { type: string, format: uuid } }
+        - { name: status, in: query, required: false, schema: { $ref: '#/components/schemas/RedemptionStatus' } }
+        - $ref: '../shared/common.openapi.yaml#/components/parameters/Page'
+        - $ref: '../shared/common.openapi.yaml#/components/parameters/Size'
+      responses:
+        '200':
+          description: A page of redemptions (never with a code).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RedemptionPage' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '../shared/common.openapi.yaml#/components/responses/Unauthorized' }
+        '403': { $ref: '../shared/common.openapi.yaml#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/LinkPending' }
+
+  /api/v1/rewards/me/redemptions/{redemptionId}:
+    parameters:
+      - $ref: '#/components/parameters/RedemptionId'
+    get:
+      tags: [wallet]
+      operationId: getMyRedemption
+      summary: Status polling for the calling customer's redemption
+      security: [ { bearerAuth: [] } ]
+      responses:
+        '200':
+          description: The redemption (never with a code).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Redemption' }
+        '401': { $ref: '../shared/common.openapi.yaml#/components/responses/Unauthorized' }
+        '403': { $ref: '../shared/common.openapi.yaml#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/RedemptionNotFound' }
+
+  /api/v1/rewards/me/redemptions/{redemptionId}/code:
+    parameters:
+      - $ref: '#/components/parameters/RedemptionId'
+    post:
+      tags: [redemption]
+      operationId: reissueRedemptionCode
+      summary: Issue a new code for an ISSUED redemption, invalidating the previous one; the expiry does not change
+      description: Needed after a redemption reached ISSUED through recovery, or when the customer lost the code (ADR-008).
+      security: [ { bearerAuth: [] } ]
+      responses:
+        '200':
+          description: The new code.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/IssuedRedemption' }
+        '401': { $ref: '../shared/common.openapi.yaml#/components/responses/Unauthorized' }
+        '403': { $ref: '../shared/common.openapi.yaml#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/RedemptionNotFound' }
+        '409':
+          description: REDEMPTION_NOT_REDEEMABLE (not ISSUED) or REDEMPTION_EXPIRED.
+          content: { application/problem+json: { schema: { $ref: '../shared/common.openapi.yaml#/components/schemas/ProblemDetails' } } }
+
+  /api/v1/rewards/me/redemptions/{redemptionId}/cancel:
+    parameters:
+      - $ref: '#/components/parameters/RedemptionId'
+    post:
+      tags: [redemption]
+      operationId: cancelMyRedemption
+      summary: Cancel an ISSUED redemption (ISSUED → RELEASING → CANCELLED); the hold is released by Rewards
+      description: Already RELEASING or CANCELLED → `200` (idempotent). The response may still show RELEASING.
+      security: [ { bearerAuth: [] } ]
+      responses:
+        '200':
+          description: RELEASING or CANCELLED.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Redemption' }
+        '401': { $ref: '../shared/common.openapi.yaml#/components/responses/Unauthorized' }
+        '403': { $ref: '../shared/common.openapi.yaml#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/RedemptionNotFound' }
+        '409':
+          description: REDEMPTION_IN_PROGRESS (REDEEMING), REDEMPTION_ALREADY_REDEEMED or REDEMPTION_NOT_REDEEMABLE.
+          content: { application/problem+json: { schema: { $ref: '../shared/common.openapi.yaml#/components/schemas/ProblemDetails' } } }
+
+  /api/v1/rewards/me/notifications:
+    get:
+      tags: [wallet]
+      operationId: listMyNotifications
+      summary: '[ADR-013, R11] In-app reward notifications of the calling customer, newest first'
+      security: [ { bearerAuth: [] } ]
+      parameters:
+        - { name: unreadOnly, in: query, required: false, schema: { type: boolean, default: false } }
+        - $ref: '../shared/common.openapi.yaml#/components/parameters/Page'
+        - $ref: '../shared/common.openapi.yaml#/components/parameters/Size'
+      responses:
+        '200':
+          description: A page of notifications, with the unread count.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NotificationPage' }
+        '401': { $ref: '../shared/common.openapi.yaml#/components/responses/Unauthorized' }
+        '403': { $ref: '../shared/common.openapi.yaml#/components/responses/Forbidden' }
+
+  /api/v1/rewards/me/notifications/{notificationId}/read:
+    post:
+      tags: [wallet]
+      operationId: markNotificationRead
+      summary: Mark one notification read (idempotent)
+      security: [ { bearerAuth: [] } ]
+      parameters:
+        - { name: notificationId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '204': { description: Read. }
+        '401': { $ref: '../shared/common.openapi.yaml#/components/responses/Unauthorized' }
+        '403': { $ref: '../shared/common.openapi.yaml#/components/responses/Forbidden' }
+        '404':
+          description: NOTIFICATION_NOT_FOUND.
+          content: { application/problem+json: { schema: { $ref: '../shared/common.openapi.yaml#/components/schemas/ProblemDetails' } } }
+
+  /api/v1/rewards/me/notifications/read-all:
+    post:
+      tags: [wallet]
+      operationId: markAllNotificationsRead
+      summary: Mark all of the caller's notifications read
+      security: [ { bearerAuth: [] } ]
+      responses:
+        '204': { description: All read. }
+        '401': { $ref: '../shared/common.openapi.yaml#/components/responses/Unauthorized' }
+        '403': { $ref: '../shared/common.openapi.yaml#/components/responses/Forbidden' }
+
+  /api/v1/rewards/redemptions/verify:
+    post:
+      tags: [verification]
+      operationId: verifyRedemptionCode
+      summary: Step 1 — staff check a customer's code; returns a 2-minute verification proof (no state change)
+      description: |
+        ADR-009. Input is normalized (upper case, spaces and hyphens removed, O→0, I/L→1); anything that is not then
+        8 Crockford Base32 characters → `400 VALIDATION_ERROR`. The lookup is limited to the token's business, so a code
+        of another business behaves exactly like an unknown code. Each call creates a new proof bound to this redemption,
+        the caller's `sub` and `business_id`, and invalidates earlier unconsumed proofs for the redemption.
+        Every failed attempt (400/404/409) counts towards the business limit: more than 20 failures in 5 minutes →
+        `429 VERIFICATION_RATE_LIMITED` for 5 minutes and a `SECURITY_VERIFY_BRUTE_FORCE` audit record. The Gateway also
+        limits this route to 30 calls per minute per staff `sub`. Errors never carry customer data.
+      security: [ { bearerAuth: [] } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/VerifyRequest' }
+            examples:
+              default: { value: { code: 7K3M-Q9TX } }
+      responses:
+        '200':
+          description: Valid and redeemable now.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/VerifyResponse' }
+              examples:
+                default: { value: { redemptionId: 9c0d1e2f-3a4b-4c5d-8e6f-7a8b9c0d1e2f, customerId: 0b9a7f43-2c1d-4e8a-b6f5-7d3e2a1c9b08, reward: { rewardId: 3a4b5c6d-7e8f-4a9b-8c0d-1e2f3a4b5c6d, rewardVersionId: 4b5c6d7e-8f9a-4b0c-9d1e-2f3a4b5c6d7e, name: Free Cappuccino, rewardType: FREE_ITEM, discountPercent: null, discountAmount: null, loyaltyType: STAMPS, requiredBalance: 5, redemptionInstructions: Show the code at the counter before paying. }, expiresAt: '2026-11-29T10:25:00Z', verificationToken: 'q8ZkP3mR7tW1xY5bN2cD9fG4hJ6kL0sAq8ZkP3mR7tW', verificationExpiresAt: '2026-11-29T10:16:30Z' } }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '../shared/common.openapi.yaml#/components/responses/Unauthorized' }
+        '403': { $ref: '../shared/common.openapi.yaml#/components/responses/Forbidden' }
+        '404':
+          description: REDEMPTION_CODE_INVALID (unknown, re-issued, or another business's code).
+          content: { application/problem+json: { schema: { $ref: '../shared/common.openapi.yaml#/components/schemas/ProblemDetails' } } }
+        '409':
+          description: REDEMPTION_EXPIRED, REDEMPTION_ALREADY_REDEEMED, REDEMPTION_IN_PROGRESS or REDEMPTION_NOT_REDEEMABLE.
+          content: { application/problem+json: { schema: { $ref: '../shared/common.openapi.yaml#/components/schemas/ProblemDetails' } } }
+        '429':
+          description: VERIFICATION_RATE_LIMITED (Rewards, per business) or RATE_LIMITED (Gateway, per staff member).
+          headers:
+            Retry-After: { $ref: '../shared/common.openapi.yaml#/components/headers/RetryAfter' }
+          content: { application/problem+json: { schema: { $ref: '../shared/common.openapi.yaml#/components/schemas/ProblemDetails' } } }
+
+  /api/v1/rewards/redemptions/{redemptionId}/redeem:
+    parameters:
+      - $ref: '#/components/parameters/RedemptionId'
+    post:
+      tags: [verification]
+      operationId: redeemRedemption
+      summary: Step 2 — complete the redemption with the verification proof; REDEEMED only after Loyalty confirms the debit
+      description: |
+        ADR-008 flow 2 and ADR-009 step 2. `Idempotency-Key` required (scope = business + staff + route). In one
+        transaction every check is repeated (proof hash, unconsumed, unexpired, bound to this `sub` and `business_id`;
+        role; redemption ISSUED and unexpired; reward ACTIVE and in window; limits), the proof is consumed and the
+        redemption moves ISSUED → REDEEMING by a conditional update. Then Loyalty consumes the hold.
+        `200 REDEEMED` when Loyalty confirmed; `202 REDEEMING` when its answer is unknown — the staff UI must say
+        "do not hand over the reward yet" and poll `GET /api/v1/rewards/redemptions/{redemptionId}`.
+      security: [ { bearerAuth: [] } ]
+      parameters:
+        - $ref: '../shared/common.openapi.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RedeemRequest' }
+      responses:
+        '200':
+          description: REDEEMED.
+          headers:
+            Idempotent-Replayed: { $ref: '../shared/common.openapi.yaml#/components/headers/IdempotentReplayed' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RedeemResponse' }
+              examples:
+                default: { value: { redemptionId: 9c0d1e2f-3a4b-4c5d-8e6f-7a8b9c0d1e2f, status: REDEEMED, redeemedAt: '2026-11-29T10:15:04Z' } }
+        '202':
+          description: REDEEMING — the debit is being completed by recovery.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RedeemResponse' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '../shared/common.openapi.yaml#/components/responses/Unauthorized' }
+        '403': { $ref: '../shared/common.openapi.yaml#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/RedemptionNotFound' }
+        '409':
+          description: |
+            VERIFICATION_PROOF_INVALID (stale, used, another staff member or business), REDEMPTION_EXPIRED,
+            REDEMPTION_ALREADY_REDEEMED, REDEMPTION_IN_PROGRESS, REDEMPTION_NOT_REDEEMABLE, REWARD_LIMIT_REACHED or
+            IDEMPOTENCY_KEY_IN_PROGRESS (retryable).
+          content: { application/problem+json: { schema: { $ref: '../shared/common.openapi.yaml#/components/schemas/ProblemDetails' } } }
+        '422':
+          description: IDEMPOTENCY_KEY_REUSED.
+          content: { application/problem+json: { schema: { $ref: '../shared/common.openapi.yaml#/components/schemas/ProblemDetails' } } }
+
+  /api/v1/rewards/redemptions/{redemptionId}:
+    parameters:
+      - $ref: '#/components/parameters/RedemptionId'
+    get:
+      tags: [verification]
+      operationId: getBusinessRedemption
+      summary: A redemption of the token's business — STAFF get status; OWNER and MANAGER also get lifecycle history
+      security: [ { bearerAuth: [] } ]
+      responses:
+        '200':
+          description: The redemption (`history` is empty for STAFF).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BusinessRedemption' }
+        '401': { $ref: '../shared/common.openapi.yaml#/components/responses/Unauthorized' }
+        '403': { $ref: '../shared/common.openapi.yaml#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/RedemptionNotFound' }
+
+  /api/v1/rewards/redemptions:
+    get:
+      tags: [verification]
+      operationId: listBusinessRedemptions
+      summary: Business redemption history (OWNER, MANAGER), newest first
+      description: Customer names are not in Rewards; the Business Portal looks them up with `GET /api/v1/customers?ids=` (D4).
+      security: [ { bearerAuth: [] } ]
+      parameters:
+        - { name: status, in: query, required: false, schema: { $ref: '#/components/schemas/RedemptionStatus' } }
+        - { name: rewardId, in: query, required: false, schema: { type: string, format: uuid } }
+        - { name: customerId, in: query, required: false, schema: { type: string, format: uuid } }
+        - { name: from, in: query, required: false, description: Inclusive lower bound on createdAt (UTC)., schema: { type: string, format: date-time } }
+        - { name: to, in: query, required: false, description: Exclusive upper bound on createdAt (UTC)., schema: { type: string, format: date-time } }
+        - $ref: '../shared/common.openapi.yaml#/components/parameters/Page'
+        - $ref: '../shared/common.openapi.yaml#/components/parameters/Size'
+      responses:
+        '200':
+          description: A page of redemptions of this business only.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BusinessRedemptionPage' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '../shared/common.openapi.yaml#/components/responses/Unauthorized' }
+        '403': { $ref: '../shared/common.openapi.yaml#/components/responses/Forbidden' }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Staff access token with an active business (`business_id`, `role`), or a customer access token.
+  headers:
+    ETag:
+      description: Opaque reward version tag for `If-Match`.
+      schema: { type: string }
+  parameters:
+    RewardId:
+      name: rewardId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    RedemptionId:
+      name: redemptionId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+  responses:
+    ValidationError:
+      description: VALIDATION_ERROR (with fieldErrors), IDEMPOTENCY_KEY_REQUIRED or BUSINESS_CONTEXT_REQUIRED.
+      content: { application/problem+json: { schema: { $ref: '../shared/common.openapi.yaml#/components/schemas/ProblemDetails' } } }
+    LinkPending:
+      description: 'CUSTOMER_LINK_PENDING (`retryable: true`, `Retry-After: 2`), ADR-006.'
+      headers:
+        Retry-After: { $ref: '../shared/common.openapi.yaml#/components/headers/RetryAfter' }
+      content: { application/problem+json: { schema: { $ref: '../shared/common.openapi.yaml#/components/schemas/ProblemDetails' } } }
+    RewardNotFound:
+      description: REWARD_NOT_FOUND (also for another business's reward, and for customers when not visible to them).
+      content: { application/problem+json: { schema: { $ref: '../shared/common.openapi.yaml#/components/schemas/ProblemDetails' } } }
+    RedemptionNotFound:
+      description: REDEMPTION_NOT_FOUND (also for another customer's or business's redemption).
+      content: { application/problem+json: { schema: { $ref: '../shared/common.openapi.yaml#/components/schemas/ProblemDetails' } } }
+    DependencyUnavailable:
+      description: 'SERVICE_UNAVAILABLE (`retryable: true`) — Loyalty could not be reached to check the program type.'
+      headers:
+        Retry-After: { $ref: '../shared/common.openapi.yaml#/components/headers/RetryAfter' }
+      content: { application/problem+json: { schema: { $ref: '../shared/common.openapi.yaml#/components/schemas/ProblemDetails' } } }
+  schemas:
+    LoyaltyType:
+      type: string
+      enum: [STAMPS, POINTS]
+    RewardType:
+      type: string
+      enum: [FREE_ITEM, FREE_ADD_ON, PERCENT_DISCOUNT, FIXED_DISCOUNT]
+      description: |
+        [Phase 5 R1] Descriptive only: tells staff what to give. GrowLoop never calculates prices or discounts;
+        staff apply PERCENT_DISCOUNT / FIXED_DISCOUNT at the till.
+    RewardStatus:
+      type: string
+      enum: [DRAFT, ACTIVE, INACTIVE, ARCHIVED]
+    UnlockStatus:
+      type: string
+      enum: [AVAILABLE, IN_REDEMPTION, REDEEMED, LAPSED, EXPIRED]
+      description: |
+        [Phase 5 R4] AVAILABLE — unlocked and not used. IN_REDEMPTION — linked to an open redemption. REDEEMED — linked
+        redemption REDEEMED. LAPSED — balance fell below requiredBalance before use (a later crossing creates a new
+        unlock). EXPIRED — the reward expired or was archived before use.
+    RedemptionStatus:
+      type: string
+      enum: [RESERVING, ISSUED, REDEEMING, REDEEMED, RELEASING, EXPIRED, CANCELLED, FAILED, NEEDS_REVIEW]
+      description: ADR-008 state machine.
+    RewardRequest:
+      type: object
+      additionalProperties: false
+      required: [name, rewardType, loyaltyType, requiredBalance]
+      description: |
+        `discountPercent` is required (1–100) for PERCENT_DISCOUNT and must be null otherwise; `discountAmount` is
+        required (> 0, ≤ 100000.00, two decimals, INR) for FIXED_DISCOUNT and must be null otherwise.
+        `validFrom < expiresAt` when both are set. `totalLimit ≥ perCustomerLimit` when both are set.
+      properties:
+        name: { type: string, minLength: 2, maxLength: 80 }
+        description: { type: ['string', 'null'], maxLength: 500 }
+        category: { type: ['string', 'null'], maxLength: 40, description: '[R1] Free text such as "Drinks".' }
+        rewardType: { $ref: '#/components/schemas/RewardType' }
+        discountPercent: { type: ['integer', 'null'], minimum: 1, maximum: 100 }
+        discountAmount: { type: ['string', 'null'], pattern: '^\d{1,6}\.\d{2}$', description: INR. }
+        loyaltyType: { $ref: '#/components/schemas/LoyaltyType' }
+        requiredBalance: { type: integer, minimum: 1, maximum: 100000, description: Stamps or points needed and debited on redemption. }
+        perCustomerLimit: { type: ['integer', 'null'], minimum: 1, maximum: 1000, description: Null = unlimited. }
+        totalLimit: { type: ['integer', 'null'], minimum: 1, maximum: 1000000, description: Null = unlimited. }
+        validFrom: { type: ['string', 'null'], format: date-time }
+        expiresAt: { type: ['string', 'null'], format: date-time }
+        redemptionInstructions: { type: ['string', 'null'], maxLength: 500, description: '[R1] Shown to the customer with the code.' }
+    RewardFields:
+      type: object
+      required: [name, description, category, rewardType, discountPercent, discountAmount, loyaltyType, requiredBalance, perCustomerLimit, totalLimit, validFrom, expiresAt, redemptionInstructions]
+      properties:
+        name: { type: string }
+        description: { type: ['string', 'null'] }
+        category: { type: ['string', 'null'] }
+        rewardType: { $ref: '#/components/schemas/RewardType' }
+        discountPercent: { type: ['integer', 'null'] }
+        discountAmount: { type: ['string', 'null'] }
+        loyaltyType: { $ref: '#/components/schemas/LoyaltyType' }
+        requiredBalance: { type: integer, minimum: 1 }
+        perCustomerLimit: { type: ['integer', 'null'] }
+        totalLimit: { type: ['integer', 'null'] }
+        validFrom: { type: ['string', 'null'], format: date-time }
+        expiresAt: { type: ['string', 'null'], format: date-time }
+        redemptionInstructions: { type: ['string', 'null'] }
+    Reward:
+      allOf:
+        - $ref: '#/components/schemas/RewardFields'
+        - type: object
+          required: [rewardId, businessId, status, everActivated, rewardVersionId, versionNumber, versionCount, redeemedCount, etag, createdAt, updatedAt]
+          properties:
+            rewardId: { type: string, format: uuid }
+            businessId: { type: string, format: uuid }
+            status: { $ref: '#/components/schemas/RewardStatus' }
+            everActivated: { type: boolean }
+            rewardVersionId: { type: string, format: uuid, description: Current version. }
+            versionNumber: { type: integer, minimum: 1 }
+            versionCount: { type: integer, minimum: 1 }
+            redeemedCount: { type: integer, minimum: 0, description: 'Redemptions counted against totalLimit (ISSUED, REDEEMING, REDEEMED).' }
+            etag: { type: string }
+            createdAt: { type: string, format: date-time }
+            updatedAt: { type: string, format: date-time }
+    RewardPage:
+      allOf:
+        - $ref: '../shared/common.openapi.yaml#/components/schemas/PageMetadata'
+        - type: object
+          required: [items]
+          properties:
+            items: { type: array, items: { $ref: '#/components/schemas/Reward' } }
+    RewardVersion:
+      allOf:
+        - $ref: '#/components/schemas/RewardFields'
+        - type: object
+          required: [rewardVersionId, versionNumber, effectiveFrom, effectiveTo, createdBy, createdAt]
+          properties:
+            rewardVersionId: { type: string, format: uuid }
+            versionNumber: { type: integer, minimum: 1 }
+            effectiveFrom: { type: ['string', 'null'], format: date-time, description: Null while the reward is a DRAFT. }
+            effectiveTo: { type: ['string', 'null'], format: date-time }
+            createdBy: { type: string, format: uuid }
+            createdAt: { type: string, format: date-time }
+    Eligibility:
+      type: object
+      required: [status, projectedBalance, requiredBalance, remaining, openRedemptionId, redeemedByCustomer]
+      description: Non-authoritative hint (ADR-007). The request itself is decided by Loyalty's hold.
+      properties:
+        status:
+          type: string
+          enum: [ELIGIBLE, NEEDS_MORE_BALANCE, REDEMPTION_OPEN, LIMIT_REACHED]
+        projectedBalance: { type: integer, description: Projected available balance at this café (0 before any loyalty event). }
+        requiredBalance: { type: integer, minimum: 1 }
+        remaining: { type: integer, minimum: 0, description: 'max(requiredBalance − projectedBalance, 0).' }
+        openRedemptionId: { type: ['string', 'null'], format: uuid }
+        redeemedByCustomer: { type: integer, minimum: 0, description: This customer's redemptions counted against perCustomerLimit. }
+    CustomerReward:
+      type: object
+      required: [rewardId, businessId, rewardVersionId, name, description, category, rewardType, discountPercent, discountAmount, loyaltyType, requiredBalance, perCustomerLimit, validFrom, expiresAt, redemptionInstructions, eligibility]
+      properties:
+        rewardId: { type: string, format: uuid }
+        businessId: { type: string, format: uuid }
+        rewardVersionId: { type: string, format: uuid }
+        name: { type: string }
+        description: { type: ['string', 'null'] }
+        category: { type: ['string', 'null'] }
+        rewardType: { $ref: '#/components/schemas/RewardType' }
+        discountPercent: { type: ['integer', 'null'] }
+        discountAmount: { type: ['string', 'null'] }
+        loyaltyType: { $ref: '#/components/schemas/LoyaltyType' }
+        requiredBalance: { type: integer, minimum: 1 }
+        perCustomerLimit: { type: ['integer', 'null'] }
+        validFrom: { type: ['string', 'null'], format: date-time }
+        expiresAt: { type: ['string', 'null'], format: date-time }
+        redemptionInstructions: { type: ['string', 'null'] }
+        eligibility: { $ref: '#/components/schemas/Eligibility' }
+    CustomerRewardPage:
+      allOf:
+        - $ref: '../shared/common.openapi.yaml#/components/schemas/PageMetadata'
+        - type: object
+          required: [items]
+          properties:
+            items: { type: array, items: { $ref: '#/components/schemas/CustomerReward' } }
+    RewardSummary:
+      type: object
+      required: [rewardId, rewardVersionId, name, rewardType, discountPercent, discountAmount, loyaltyType, requiredBalance, redemptionInstructions]
+      description: The reward as it was in the version the redemption or unlock used.
+      properties:
+        rewardId: { type: string, format: uuid }
+        rewardVersionId: { type: string, format: uuid }
+        name: { type: string }
+        description: { type: ['string', 'null'] }
+        rewardType: { $ref: '#/components/schemas/RewardType' }
+        discountPercent: { type: ['integer', 'null'] }
+        discountAmount: { type: ['string', 'null'] }
+        loyaltyType: { $ref: '#/components/schemas/LoyaltyType' }
+        requiredBalance: { type: integer, minimum: 1 }
+        redemptionInstructions: { type: ['string', 'null'] }
+    Unlock:
+      type: object
+      required: [unlockId, businessId, reward, status, balanceAtUnlock, unlockedAt, redemptionId, rewardExpiresAt, resolvedAt]
+      properties:
+        unlockId: { type: string, format: uuid }
+        businessId: { type: string, format: uuid }
+        reward: { $ref: '#/components/schemas/RewardSummary' }
+        status: { $ref: '#/components/schemas/UnlockStatus' }
+        balanceAtUnlock: { type: integer }
+        unlockedAt: { type: string, format: date-time }
+        redemptionId: { type: ['string', 'null'], format: uuid, description: Linked redemption (IN_REDEMPTION or REDEEMED). }
+        rewardExpiresAt: { type: ['string', 'null'], format: date-time }
+        resolvedAt: { type: ['string', 'null'], format: date-time, description: 'When it became REDEEMED, LAPSED or EXPIRED.' }
+    UnlockPage:
+      allOf:
+        - $ref: '../shared/common.openapi.yaml#/components/schemas/PageMetadata'
+        - type: object
+          required: [items]
+          properties:
+            items: { type: array, items: { $ref: '#/components/schemas/Unlock' } }
+    RedemptionCode:
+      type: string
+      pattern: '^[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$'
+      description: 8 Crockford Base32 characters shown as XXXX-XXXX (ADR-009). Never stored, logged or put in events.
+    IssuedRedemption:
+      type: object
+      required: [redemptionId, status, code, expiresAt, reward]
+      properties:
+        redemptionId: { type: string, format: uuid }
+        status: { type: string, const: ISSUED }
+        code: { $ref: '#/components/schemas/RedemptionCode' }
+        expiresAt: { type: string, format: date-time }
+        reward: { $ref: '#/components/schemas/RewardSummary' }
+    PendingRedemption:
+      type: object
+      required: [redemptionId, status]
+      properties:
+        redemptionId: { type: string, format: uuid }
+        status: { type: string, const: RESERVING }
+    Redemption:
+      type: object
+      required: [redemptionId, businessId, reward, status, amount, createdAt, issuedAt, expiresAt, redeemedAt, closedAt, failureCode]
+      properties:
+        redemptionId: { type: string, format: uuid }
+        businessId: { type: string, format: uuid }
+        reward: { $ref: '#/components/schemas/RewardSummary' }
+        status: { $ref: '#/components/schemas/RedemptionStatus' }
+        amount: { type: integer, minimum: 1, description: Balance held (and debited when REDEEMED). }
+        createdAt: { type: string, format: date-time }
+        issuedAt: { type: ['string', 'null'], format: date-time }
+        expiresAt: { type: ['string', 'null'], format: date-time }
+        redeemedAt: { type: ['string', 'null'], format: date-time }
+        closedAt: { type: ['string', 'null'], format: date-time, description: 'When it became EXPIRED, CANCELLED or FAILED.' }
+        failureCode: { type: ['string', 'null'], description: 'For FAILED: the definitive Loyalty error, e.g. INSUFFICIENT_AVAILABLE_BALANCE.' }
+    RedemptionPage:
+      allOf:
+        - $ref: '../shared/common.openapi.yaml#/components/schemas/PageMetadata'
+        - type: object
+          required: [items]
+          properties:
+            items: { type: array, items: { $ref: '#/components/schemas/Redemption' } }
+    RedemptionHistoryEntry:
+      type: object
+      required: [fromStatus, toStatus, actorType, actorId, reason, at]
+      properties:
+        fromStatus: { oneOf: [ { $ref: '#/components/schemas/RedemptionStatus' }, { type: 'null' } ] }
+        toStatus: { $ref: '#/components/schemas/RedemptionStatus' }
+        actorType: { type: string, enum: [CUSTOMER, STAFF, SYSTEM] }
+        actorId: { type: ['string', 'null'], format: uuid, description: 'Customer or staff sub; null for SYSTEM (expiry job, recovery).' }
+        reason: { type: ['string', 'null'], description: 'Machine code, e.g. HOLD_CONFIRMED, CODE_EXPIRED, RECOVERY_CONSUMED.' }
+        at: { type: string, format: date-time }
+    BusinessRedemption:
+      allOf:
+        - $ref: '#/components/schemas/Redemption'
+        - type: object
+          required: [customerId, redeemedBy, ledgerEntryId, history]
+          properties:
+            customerId: { type: string, format: uuid }
+            redeemedBy: { type: ['string', 'null'], format: uuid }
+            ledgerEntryId: { type: ['string', 'null'], format: uuid, description: Loyalty REDEEM entry once REDEEMED. }
+            history: { type: array, items: { $ref: '#/components/schemas/RedemptionHistoryEntry' }, description: Empty for STAFF. }
+    BusinessRedemptionPage:
+      allOf:
+        - $ref: '../shared/common.openapi.yaml#/components/schemas/PageMetadata'
+        - type: object
+          required: [items]
+          properties:
+            items: { type: array, items: { $ref: '#/components/schemas/BusinessRedemption' } }
+    VerifyRequest:
+      type: object
+      additionalProperties: false
+      required: [code]
+      properties:
+        code: { type: string, minLength: 8, maxLength: 16, description: 'Normalized server-side: upper case; spaces and hyphens removed; O→0, I/L→1.' }
+    VerifyResponse:
+      type: object
+      required: [redemptionId, customerId, reward, expiresAt, verificationToken, verificationExpiresAt]
+      properties:
+        redemptionId: { type: string, format: uuid }
+        customerId: { type: string, format: uuid, description: The portal fetches the name from Customer Service. }
+        reward: { $ref: '#/components/schemas/RewardSummary' }
+        expiresAt: { type: string, format: date-time }
+        verificationToken: { type: string, minLength: 40, description: 256-bit random; stored only as SHA-256; single use; bound to this staff member and business. }
+        verificationExpiresAt: { type: string, format: date-time, description: 2 minutes after verification. }
+    RedeemRequest:
+      type: object
+      additionalProperties: false
+      required: [verificationToken]
+      properties:
+        verificationToken: { type: string, minLength: 40, maxLength: 128 }
+    RedeemResponse:
+      type: object
+      required: [redemptionId, status, redeemedAt]
+      properties:
+        redemptionId: { type: string, format: uuid }
+        status: { type: string, enum: [REDEEMED, REDEEMING] }
+        redeemedAt: { type: ['string', 'null'], format: date-time }
+    Notification:
+      type: object
+      required: [notificationId, businessId, type, rewardId, rewardName, redemptionId, createdAt, readAt]
+      properties:
+        notificationId: { type: string, format: uuid }
+        businessId: { type: string, format: uuid }
+        type: { type: string, enum: [REWARD_UNLOCKED, REWARD_REDEEMED, REDEMPTION_EXPIRED] }
+        rewardId: { type: string, format: uuid }
+        rewardName: { type: string }
+        redemptionId: { type: ['string', 'null'], format: uuid }
+        createdAt: { type: string, format: date-time }
+        readAt: { type: ['string', 'null'], format: date-time }
+    NotificationPage:
+      allOf:
+        - $ref: '../shared/common.openapi.yaml#/components/schemas/PageMetadata'
+        - type: object
+          required: [items, unreadCount]
+          properties:
+            items: { type: array, items: { $ref: '#/components/schemas/Notification' } }
+            unreadCount: { type: integer, minimum: 0 }

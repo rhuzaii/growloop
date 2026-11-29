@@ -9,6 +9,8 @@
 > **Phase 3 transcription (approved 2026-11-28):** `contracts/purchase/openapi.yaml` and the Phase 3 additions to `contracts/customer/openapi.yaml` are authoritative for field-level detail. The approved decisions D1–D9 are marked **[Phase 3 D#]** below.
 >
 > **Phase 4 transcription (approved 2026-11-28):** `contracts/loyalty/openapi.yaml` and `contracts/loyalty/README.md` are authoritative for field-level detail. The approved decisions L1–L12 are marked **[Phase 4 L#]** below.
+>
+> **Phase 5 transcription (approved 2026-11-29):** `contracts/rewards/openapi.yaml`, `contracts/rewards/README.md` and the `internal` tag of `contracts/loyalty/openapi.yaml` are authoritative for field-level detail. The approved decisions R1–R16 are marked **[Phase 5 R#]** below.
 
 ## 1. Contract rules
 
@@ -355,6 +357,7 @@ Points program request:
 **[Phase 4 L6]** Error codes: `RULE_TYPE_MISMATCH`, `INVALID_PROGRAM_WINDOW`, `PROGRAM_TYPE_LOCKED`, `PROGRAM_INVALID`, `PROGRAM_NOT_DRAFT`, `PROGRAM_NOT_ACTIVATED`, `PROGRAM_NOT_FOUND`, `NO_LOYALTY_PROGRAM`.
 **[Phase 4 L8]** A DRAFT is edited in place; editing an ACTIVE/INACTIVE program creates a version effective immediately (no future dating); the status history is recorded so each purchase is evaluated with the status, version and window in force at its `purchasedAt`. Activation never awards earlier purchases.
 **[Phase 4 L2]** Holds (`/internal/v1/loyalty/holds`, ADR-008) and `heldBalance > 0` arrive in Phase 5; until then `heldBalance = 0` and `availableBalance = balance`.
+**[Phase 5 R7]** Holds implemented: `heldBalance = Σ HELD holds`, `availableBalance = balance − heldBalance`; hold responses carry `accountId`, `availableBalanceAfter` and (on consume) `ledgerEntryId`; `GET` answers `status NONE` for an unknown holdId.
 
 ### `GET /api/v1/loyalty/programs/active`
 Staff: the token's business. Customer: the selected business (ADR-006). Returns the public program view (name, type, rule summary, threshold, terms, window), or `404 NO_ACTIVE_PROGRAM`.
@@ -399,6 +402,18 @@ Create/update request:
 }
 ```
 `loyaltyType` must match the business's program type (`422 LOYALTY_TYPE_MISMATCH`). Activation state is controlled through the activate/deactivate endpoints.
+
+**[Phase 5 R1]** Additive fields: `rewardType` (`FREE_ITEM`, `FREE_ADD_ON`, `PERCENT_DISCOUNT`, `FIXED_DISCOUNT`; descriptive only, no price calculation), `discountPercent`, `discountAmount` (INR), `category`, `redemptionInstructions`. No image in the MVP.
+**[Phase 5 R2]** Status `DRAFT → ACTIVE ⇄ INACTIVE`, `DRAFT`/`INACTIVE → ARCHIVED` (`POST /api/v1/rewards/{rewardId}/archive`); never deleted.
+**[Phase 5 R3]** Immutable reward versions after first activation (`GET /api/v1/rewards/{rewardId}/versions`); unlocks, redemptions and events record `rewardVersionId`; `loyaltyType` locked after activation.
+**[Phase 5 R4]** Wallet: `GET /api/v1/rewards/me/unlocks` (statuses `AVAILABLE`, `IN_REDEMPTION`, `REDEEMED`, `LAPSED`, `EXPIRED`). The right to redeem stays Loyalty's hold.
+**[Phase 5 R5]** `requiredBalance ≥ 1` for every reward; no zero-cost rewards.
+**[Phase 5 R6]** Customer catalogue items carry `eligibility` (`ELIGIBLE`, `NEEDS_MORE_BALANCE`, `REDEMPTION_OPEN`, `LIMIT_REACHED`).
+**[Phase 5 R9]** A code that is not 8 Crockford characters after normalization → `400 VALIDATION_ERROR`; every failed verify counts toward the per-business limit.
+**[Phase 5 R13]** `GET /api/v1/rewards/redemptions` filters `status`, `rewardId`, `customerId`, `from`, `to`; detail includes lifecycle `history` for OWNER/MANAGER.
+**[Phase 5 R14]** Error codes `REWARD_NOT_FOUND`, `REWARD_INVALID_STATE`, `REWARD_TYPE_LOCKED`, `REWARD_CONFIGURATION_INVALID`, `REDEMPTION_NOT_FOUND`, `NOTIFICATION_NOT_FOUND`; Loyalty `HOLD_NOT_FOUND`, `HOLD_RELEASED`, `HOLD_CONSUMED`, `LOYALTY_ACCOUNT_NOT_FOUND`, `INSUFFICIENT_AVAILABLE_BALANCE`, `IDEMPOTENCY_MISMATCH`.
+**[Phase 5 R16]** Requesting a redemption requires an ACTIVE membership (`409 CUSTOMER_MEMBERSHIP_NOT_ACTIVE`).
+**[Phase 5 R12]** `GET /api/v1/rewards/summary` remains Phase 6 (ADR-011 §8).
 
 ### Customer redemption
 | Endpoint | Purpose |
@@ -458,6 +473,7 @@ Routes are evaluated **in order**; the first match wins.
 | Loyalty | `POST /internal/v1/loyalty/holds/{holdId}/consume` | rewards-service | `loyalty.holds` |
 | Loyalty | `POST /internal/v1/loyalty/holds/{holdId}/release` | rewards-service | `loyalty.holds` |
 | Loyalty | `GET /internal/v1/loyalty/holds/{holdId}` | rewards-service | `loyalty.holds` |
+| Loyalty | `GET /internal/v1/loyalty/programs/activated?businessId=` → `{businessId, programId, loyaltyType, status, rewardThreshold}` **[Phase 5 R10]** | rewards-service | `loyalty.programs.read` |
 
 All internal endpoints are idempotent as defined in their ADRs, use Problem Details errors, and require connect/read timeouts on the caller (1 s / 3 s by default).
 

@@ -85,12 +85,34 @@ The customer-link projection, unchanged from Phase 2 (Q1, ADR-006).
 | `LoyaltyAwarded` v1 | `EARN` | `events/loyalty/LoyaltyAwarded.v1.schema.json` |
 | `LoyaltyReversed` v1 | `REVERSAL` | `events/loyalty/LoyaltyReversed.v1.schema.json` |
 | `LoyaltyAdjusted` v1 | `ADJUSTMENT` | `events/loyalty/LoyaltyAdjusted.v1.schema.json` |
+| `LoyaltyRedeemed` v1 **[Phase 5]** | `REDEEM` | `events/loyalty/LoyaltyRedeemed.v1.schema.json` |
 
 - **One event per ledger entry**, written to the outbox in the same transaction as the entry.
-- **Envelope:** aggregate `LoyaltyAccount` (`aggregateId` = accountId). `causationId` is the purchase event's `eventId` for EARN and REVERSAL, and null for adjustments.
+- **Envelope:** aggregate `LoyaltyAccount` (`aggregateId` = accountId). `causationId` is the purchase event's `eventId` for EARN and REVERSAL, and null for adjustments and REDEEM.
 - **Ordering:** `accountSequence` lets consumers apply events in order (ADR-007).
 - **Topics:** Loyalty creates the topic and its DLT. Retention is 14 days.
-- **Not in Phase 4:** `LoyaltyRedeemed` (`REDEEM`) is added with redemption holds (ADR-008, Phase 5).
+- **[Phase 5]** `LoyaltyRedeemed` is written when Rewards consumes a hold (§5). Creating or releasing a hold emits nothing.
+
+## 5. Redemption holds (Phase 5, ADR-008) — internal API for rewards-service
+Endpoints, idempotency and errors: `contracts/loyalty/openapi.yaml`, tag `internal` (`/internal/v1/loyalty/holds…`).
+- **Authentication:** service token from Identity with `aud = loyalty-service` and scope `loyalty.holds`
+  (client `rewards-service`, ADR-005 §8). User tokens are refused (`403`). Never routed by the Gateway.
+- **Table `loyalty_holds`:** `hold_id` (PK, = redemptionId), `account_id`, `customer_id`, `business_id`, `loyalty_type`,
+  `amount`, `status` (`HELD | CONSUMED | RELEASED`), `ledger_entry_id`, `tombstone` (release of an unknown holdId),
+  `created_at`, `resolved_at`. Unique REDEEM ledger entry per `source_id = hold_id`.
+- **Account:** new column `held_total ≥ 0`; `heldBalance = held_total`; `availableBalance = balance − held_total`.
+  A hold requires `availableBalance ≥ amount`; a later reversal may still make `availableBalance` negative (ADR-010 §5),
+  which only blocks new holds.
+- **One transaction per call**, account row locked `FOR UPDATE`:
+  - create: insert hold `HELD`, `held_total += amount`;
+  - consume: post `REDEEM` (`delta = −amount`, next `account_sequence`), `balance −= amount`, `held_total −= amount`,
+    hold `CONSUMED` with `ledger_entry_id`, outbox `LoyaltyRedeemed`;
+  - release: hold `RELEASED`, `held_total −= amount` (tombstone for an unknown holdId).
+- **Transitions:** `HELD → CONSUMED` and `HELD → RELEASED` only. Replays return the current state (see the OpenAPI table).
+- **Loyalty never releases or expires holds itself.** Reconciliation additionally checks `held_total = Σ amount of HELD
+  holds` and alerts (log, counter `growloop.loyalty.holds.stale`, audit) on holds `HELD` for more than 24 hours.
+- **Internal program read (R10):** `GET /internal/v1/loyalty/programs/activated?businessId=` (scope
+  `loyalty.programs.read`) returns the activated program's `loyaltyType`, so Rewards can validate rewards.
 
 ## 4. Operations
 - **Metrics** (Micrometer, at `/actuator/metrics` on the service port; never routed by the Gateway):

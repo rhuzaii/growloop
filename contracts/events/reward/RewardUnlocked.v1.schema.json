@@ -1,0 +1,77 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contracts.growloop.example/events/reward/RewardUnlocked.v1.schema.json",
+  "title": "RewardUnlocked v1 payload",
+  "description": "A customer's projected balance crossed an active reward's requiredBalance upwards (05 \u00a73, ADR-007). Emitted once per reward crossed; never retroactively for rewards created or activated later (P-20). aggregateType Reward, aggregateId = rewardId. Topic growloop.reward.events.v1, key = customerId, producer rewards-service (transactional outbox, same transaction as the state change), envelope businessId = payload.businessId. No MVP consumer (05 \u00a72). IDs, integers and timestamps only: never the redemption code, its HMAC, a verification token or personal data.",
+  "type": "object",
+  "required": [
+    "unlockId",
+    "customerId",
+    "businessId",
+    "rewardId",
+    "rewardVersionId",
+    "loyaltyType",
+    "requiredBalance",
+    "balanceAtUnlock",
+    "triggeringLedgerEntryId",
+    "accountSequence",
+    "unlockedAt"
+  ],
+  "properties": {
+    "unlockId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "The unlocked reward instance (wallet entry) created by this crossing."
+    },
+    "customerId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Identity sub of the customer; also the Kafka key."
+    },
+    "businessId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "rewardId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "The specific reward unlocked; one event per reward (ADR-007)."
+    },
+    "rewardVersionId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "[Phase 5 R3] The immutable reward version whose requiredBalance was crossed."
+    },
+    "loyaltyType": {
+      "type": "string",
+      "enum": [
+        "STAMPS",
+        "POINTS"
+      ]
+    },
+    "requiredBalance": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "balanceAtUnlock": {
+      "type": "integer",
+      "description": "Projected balance after the triggering entry; always >= requiredBalance."
+    },
+    "triggeringLedgerEntryId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "ledgerEntryId of the loyalty event that crossed the threshold."
+    },
+    "accountSequence": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "accountSequence of the triggering loyalty event; (customerId, rewardId, accountSequence) is unique."
+    },
+    "unlockedAt": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "Z$"
+    }
+  },
+  "additionalProperties": true
+}

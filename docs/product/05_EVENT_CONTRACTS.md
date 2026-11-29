@@ -132,6 +132,7 @@ Producer: Purchase. Consumers: Loyalty, Customer summary.
 - The original `LoyaltyAwarded` fields (`purchaseId`, `amountAwarded`, `newBalance`) are replaced by `sourceId`, `delta` and `balanceAfter`. This is acceptable because nothing had been implemented yet.
 - PRD names `LoyaltyPointsAwarded`, `StampAwarded` and `LoyaltyUpdated` are represented by `LoyaltyAwarded` plus `loyaltyType`.
 - **[Phase 4]** Schemas: `contracts/events/loyalty/LoyaltyAwarded|LoyaltyReversed|LoyaltyAdjusted.v1.schema.json`. **[Phase 4 L2]** `LoyaltyRedeemed` is transcribed with holds in Phase 5. Envelope `causationId` = the purchase event's `eventId` for EARN/REVERSAL.
+- **[Phase 5 R7]** `LoyaltyRedeemed` v1: `contracts/events/loyalty/LoyaltyRedeemed.v1.schema.json` (`entryType REDEEM`, `delta = −amount`, `sourceType REDEMPTION_HOLD`, `sourceId = holdId = redemptionId`).
 - **[Phase 4 L7]** Purchase outcomes recorded by Loyalty: `AWARDED`, `BELOW_MINIMUM`, `NOTHING_TO_AWARD` (replaces `NOT_ELIGIBLE`), `NO_ACTIVE_PROGRAM`, `OUTSIDE_PROGRAM_WINDOW`, `CANCELLED_BEFORE_AWARD`; cancellation outcomes `REVERSED`, `NO_AWARD_TO_REVERSE`, `CANCELLATION_RECORDED_BEFORE_PURCHASE` (`contracts/loyalty/README.md` §1).
 
 ### `RewardUnlocked` v1 **[Changed: ADR-007 — producer is Rewards, one event per specific reward]**
@@ -152,6 +153,7 @@ Producer: Purchase. Consumers: Loyalty, Customer summary.
 - Producer: Rewards. It is emitted when a customer's projected balance crosses an active reward's `requiredBalance` upwards.
 - If one balance change crosses several rewards, one event is emitted per reward. A generic unlock event without a `rewardId` is never emitted.
 - The original payload's `loyaltyAccountId` is replaced by `triggeringLedgerEntryId` and `accountSequence`.
+- **[Phase 5 R3]** Additive `rewardVersionId` on `RewardUnlocked`, `RewardRedemptionRequested` and `RewardRedeemed`; `RewardRedeemed` also carries `loyaltyType` and `amount`. Schemas: `contracts/events/reward/*.v1.schema.json`; consumer and publication rules: `contracts/rewards/README.md`.
 
 ### `RewardRedemptionRequested` v1 **[Changed: ADR-008 — informational only]**
 ```json

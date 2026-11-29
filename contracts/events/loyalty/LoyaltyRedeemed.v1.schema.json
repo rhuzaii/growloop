@@ -1,0 +1,91 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contracts.growloop.example/events/loyalty/LoyaltyRedeemed.v1.schema.json",
+  "title": "LoyaltyRedeemed v1 payload",
+  "description": "A REDEEM ledger entry was posted because Rewards consumed a redemption hold (05 \u00a73, ADR-007, ADR-008). sourceType REDEMPTION_HOLD, sourceId = holdId = the Rewards redemptionId; at most one per hold. delta = -(hold amount). Topic growloop.loyalty.events.v1, key = customerId, producer loyalty-service (transactional outbox, same transaction as the ledger entry and the hold becoming CONSUMED), aggregateType LoyaltyAccount, aggregateId = accountId, envelope businessId = payload.businessId. Creating or releasing a hold emits no event. IDs and integers only: no personal data, no redemption code.",
+  "type": "object",
+  "required": [
+    "ledgerEntryId",
+    "accountId",
+    "customerId",
+    "businessId",
+    "programId",
+    "programVersionId",
+    "loyaltyType",
+    "entryType",
+    "delta",
+    "balanceAfter",
+    "accountSequence",
+    "sourceType",
+    "sourceId",
+    "postedAt"
+  ],
+  "properties": {
+    "ledgerEntryId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "accountId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "customerId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Identity sub of the customer; also the Kafka key."
+    },
+    "businessId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "programId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "programVersionId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "The program version in force when the hold was consumed (REDEEM is not governed by earning rules; recorded for traceability)."
+    },
+    "loyaltyType": {
+      "type": "string",
+      "enum": [
+        "STAMPS",
+        "POINTS"
+      ]
+    },
+    "entryType": {
+      "type": "string",
+      "const": "REDEEM"
+    },
+    "delta": {
+      "type": "integer",
+      "maximum": -1,
+      "description": "Exactly minus the consumed hold amount (the reward's requiredBalance at request time)."
+    },
+    "balanceAfter": {
+      "type": "integer",
+      "description": "Posted balance after this entry; may be negative after a reversal (ADR-010 \u00a75)."
+    },
+    "accountSequence": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Increases by exactly 1 per ledger entry on the account; consumers apply in order and treat gaps as transient (ADR-007)."
+    },
+    "sourceType": {
+      "type": "string",
+      "const": "REDEMPTION_HOLD"
+    },
+    "sourceId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "holdId, which is always the Rewards redemptionId (ADR-008)."
+    },
+    "postedAt": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "Z$"
+    }
+  },
+  "additionalProperties": true
+}
