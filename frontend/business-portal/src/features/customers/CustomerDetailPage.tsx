@@ -5,6 +5,7 @@ import { Alert, Button, Card, Spinner } from '../../components/ui';
 import { api } from '../../lib/api/endpoints';
 import { errorMessage, isApiError } from '../../lib/api/problem';
 import { formatDateTime } from '../../lib/format';
+import { CustomerLoyaltyCard } from '../loyalty/CustomerLoyaltyCard';
 import { Pager, PurchaseList } from '../purchases/shared';
 
 /** A customer of this café (full or limited view, decided by the server) and their purchase history. */
@@ -44,6 +45,7 @@ export function CustomerDetailPage() {
           )}
         </dl>
       </Card>
+      <CustomerLoyaltyCard customerId={c.customerId} />
       <Card title="Purchase history">
         {purchases.isPending && <Spinner label="Loading purchases…" />}
         {purchases.isError && <Alert>{errorMessage(purchases.error)}</Alert>}

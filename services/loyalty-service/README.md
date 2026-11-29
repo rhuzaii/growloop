@@ -6,7 +6,35 @@
 Loyalty programs with immutable versions, stamp/points rules, append-only ledger, accounts, holds (hold/consume/release internal API), balance events, customer-link projection.
 
 Binding decisions: ADR-007, ADR-008, ADR-010. Contracts: `docs/product/04_API_CONTRACTS.md`, `05_EVENT_CONTRACTS.md`.
-Its OpenAPI document (`contracts/loyalty/openapi.yaml`) is written at the start of Phase 4 (OI-5).
+Contracts: `contracts/loyalty/openapi.yaml`, `contracts/loyalty/README.md` (event consumption and recovery), `contracts/events/loyalty/` (decisions L1–L12).
+
+## Phase 4 status (loyalty engine)
+- **Programs:**
+  - draft → active ⇄ inactive; one ACTIVE program and one ever-activated program per café;
+  - immutable versions: a draft is edited in place; once activated, every change is a new version effective now, guarded by a database trigger;
+  - a status history so each purchase is evaluated with the status, version and window in force at its `purchasedAt`;
+  - a server-side preview.
+- **Rules (`EarningRules`):**
+  - eligible when `amount ≥ minimum`;
+  - stamps: 1 per eligible purchase;
+  - points: `floor(amount ÷ step) × perStep`;
+  - an award of 0 creates no entry.
+- **Consumer (`PurchaseEventConsumer`, group `loyalty-service-v1`):** strict validation (poison goes to the DLT).
+  - **One transaction:** the inbox row, the purchase outcome, the ledger entry, the balance and the outbox event commit together.
+  - **Retries:** a missing customer link is transient (retry, then DLT).
+  - **Reversal:** exactly `−EARN.delta`.
+  - **Out of order:** a cancellation that arrives first is remembered, so the purchase never earns.
+- **Ledger:** append-only.
+  - A trigger forbids updates and deletes, and `UPDATE`/`DELETE`/`TRUNCATE` are revoked from the service role.
+  - Unique constraints allow one EARN and one REVERSAL per purchase, and `(account, sequence)` is unique.
+  - Balances change only through `LedgerService` in the same transaction.
+- **Events:** `LoyaltyAwarded` / `LoyaltyReversed` / `LoyaltyAdjusted` v1 on `growloop.loyalty.events.v1` (key customerId) via the outbox.
+- **API:** programs, the active program, accounts, the customer ledger, business activity, summary, adjustments (Idempotency-Key), and the customer's own balance, progress and history.
+- **Operations:**
+  - metrics at `/actuator/metrics` on this port only (`growloop.loyalty.events`, `growloop.loyalty.dead_letters`, `growloop.loyalty.reconciliation.mismatches`, Kafka lag);
+  - an hourly and startup **reconciliation** that reports mismatches and never repairs them; corrections are ADJUSTMENT entries;
+  - `make loyalty-events`, `make loyalty-dead-letters`.
+- **Not here:** redemption holds and `LoyaltyRedeemed` (Phase 5, L2). `heldBalance` is 0 until then.
 
 ## Phase 1 status
 Foundation only:
@@ -24,7 +52,7 @@ Customer-link projection only:
 - `customer_business_links`, an ID-only projection that ignores stale `membershipVersion`s;
 - poison messages go to `growloop.customer.events.v1.dlt`.
 
-There is no business logic and no API yet: every API request is denied.
+Phase 4 replaced the deny-all API with the loyalty endpoints above.
 
 ## Configuration
 | Variable | Purpose |
@@ -36,6 +64,9 @@ There is no business logic and no API yet: every API request is denied.
 | `SPRING_PROFILES_ACTIVE` | `json` for structured ECS logs |
 | `SPRINGDOC_ENABLED` | `true` to expose generated `/v3/api-docs` and Swagger UI (default `false`) |
 | `KAFKA_BOOTSTRAP_SERVERS` | Kafka brokers (default `localhost:9092`); consumer group `loyalty-service-v1` |
+| `JWT_ISSUER` | Expected token issuer, **required** (Phase 4) |
+| `IDENTITY_JWKS_URI` | Identity public keys (default `http://localhost:8081/.well-known/jwks.json`) |
+| `LOYALTY_RECONCILIATION_CRON` | Ledger/balance check schedule (default hourly, `0 0 * * * *`) |
 
 ## Run and test
 ```bash

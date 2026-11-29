@@ -1,6 +1,7 @@
 import type { components as business } from './generated/business';
 import type { components as customer } from './generated/customer';
 import type { components as identity } from './generated/identity';
+import type { components as loyalty } from './generated/loyalty';
 import type { components as purchase } from './generated/purchase';
 
 /** Types generated from contracts/ (never written by hand). */
@@ -24,3 +25,17 @@ export type CancelPurchaseRequest = purchase['schemas']['CancelPurchaseRequest']
 export type CancelReasonCode = purchase['schemas']['CancelReasonCode'];
 export type BusinessCustomer = customer['schemas']['BusinessCustomer'];
 export type BusinessCustomerPage = customer['schemas']['BusinessCustomerPage'];
+
+// Phase 4: loyalty (contracts/loyalty).
+export type LoyaltyProgram = loyalty['schemas']['Program'];
+export type LoyaltyProgramDetail = loyalty['schemas']['ProgramDetail'];
+export type ProgramRequest = loyalty['schemas']['ProgramRequest'];
+export type ProgramVersion = loyalty['schemas']['ProgramVersion'];
+export type EarningRule = loyalty['schemas']['EarningRule'];
+export type PreviewResponse = loyalty['schemas']['PreviewResponse'];
+export type LedgerEntry = loyalty['schemas']['LedgerEntry'];
+export type LedgerPage = loyalty['schemas']['LedgerPage'];
+export type LoyaltyAccountPage = loyalty['schemas']['AccountPage'];
+export type CustomerLoyaltyAccount = loyalty['schemas']['CustomerAccount'];
+export type LoyaltySummary = loyalty['schemas']['LoyaltySummary'];
+export type EntryType = loyalty['schemas']['EntryType'];

@@ -13,6 +13,10 @@ import { CustomersPage } from '../features/customers/CustomersPage';
 import { PurchaseDetailPage } from '../features/purchases/PurchaseDetailPage';
 import { PurchasesPage } from '../features/purchases/PurchasesPage';
 import { RecordPurchasePage } from '../features/purchases/RecordPurchasePage';
+import { LoyaltyAccountsPage } from '../features/loyalty/LoyaltyAccountsPage';
+import { LoyaltyActivityPage } from '../features/loyalty/LoyaltyActivityPage';
+import { LoyaltyPage } from '../features/loyalty/LoyaltyPage';
+import { ProgramFormPage } from '../features/loyalty/ProgramFormPage';
 import { AppShell } from './AppShell';
 import { NotFound } from './pages';
 
@@ -38,6 +42,11 @@ export const routes: RouteObject[] = [
       { path: 'purchases/:purchaseId', element: <PurchaseDetailPage /> },
       { path: 'customers', element: <CustomersPage /> },
       { path: 'customers/:customerId', element: <CustomerDetailPage /> },
+      { path: 'loyalty', element: <LoyaltyPage /> },
+      { path: 'loyalty/programs/new', element: <ProgramFormPage /> },
+      { path: 'loyalty/programs/:programId/edit', element: <ProgramFormPage /> },
+      { path: 'loyalty/activity', element: <LoyaltyActivityPage /> },
+      { path: 'loyalty/accounts', element: <LoyaltyAccountsPage /> },
       { path: 'staff', element: <StaffPage /> },
       { path: 'settings', element: <SettingsPage /> },
     ],

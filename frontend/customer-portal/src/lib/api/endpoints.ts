@@ -1,6 +1,6 @@
 import { request } from './http';
 import type {
-  CustomerProfile, CustomerPurchasePage, CustomerRegistration, OtpRequestResponse, Preferences, PublicBusiness, RegisterCustomerRequest, TokenResponse,
+  CustomerProfile, CustomerPurchasePage, MyLedgerPage, MyLoyalty, PublicProgram, CustomerRegistration, OtpRequestResponse, Preferences, PublicBusiness, RegisterCustomerRequest, TokenResponse,
 } from './types';
 
 /** One function per contract operation used by this portal. The mobile number is never sent to Customer Service. */
@@ -20,6 +20,11 @@ export const api = {
   /** The caller's own purchases at one café (contracts/purchase). businessId is a selection the server re-checks. */
   myPurchases: (businessId: string, page = 0) =>
     request<CustomerPurchasePage>(`/api/v1/customers/me/purchases?businessId=${encodeURIComponent(businessId)}&page=${page}&size=20`),
+  /** The caller's own loyalty at one café (contracts/loyalty); progress is computed by the server. */
+  myLoyalty: (businessId: string) => request<MyLoyalty>(`/api/v1/loyalty/me?businessId=${encodeURIComponent(businessId)}`),
+  myLoyaltyHistory: (businessId: string, page = 0, size = 20) =>
+    request<MyLedgerPage>(`/api/v1/loyalty/me/transactions?businessId=${encodeURIComponent(businessId)}&page=${page}&size=${size}`),
+  activeProgram: (businessId: string) => request<PublicProgram>(`/api/v1/loyalty/programs/active?businessId=${encodeURIComponent(businessId)}`),
 };
 
 /** Version of the customer terms shown in this portal (must match Customer Service's CUSTOMER_TERMS_VERSION). */

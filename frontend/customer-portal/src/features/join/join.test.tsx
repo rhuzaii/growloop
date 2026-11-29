@@ -17,6 +17,8 @@ const problem = (status: number, code: string) =>
 
 function otpHandlers(seen: { mobile?: string } = {}) {
   return [
+    // Home shows each café's loyalty card (Phase 4); these join tests do not need a program.
+    http.get(`${API}/api/v1/loyalty/me`, () => problem(404, 'NO_LOYALTY_PROGRAM')),
     http.get(`${API}/api/v1/businesses/public/coffee-house`, () => HttpResponse.json(cafe)),
     http.post(`${API}/api/v1/auth/customer/otp/request`, async ({ request }) => {
       seen.mobile = ((await request.json()) as { mobileNumber: string }).mobileNumber;
@@ -66,7 +68,7 @@ describe('QR join', () => {
     await waitFor(() => expect(router.state.location.pathname).toBe('/home'));
     expect(registered).toMatchObject({ joinSlug: 'coffee-house', termsAccepted: true, termsVersion: '2026-11', marketingConsent: false });
     expect(registered).not.toHaveProperty('mobileNumber');
-    expect(await screen.findByText('Coffee House')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByText('Coffee House')).toBeInTheDocument());
   });
 
   it('joins an existing customer to another café without asking for details again', async () => {

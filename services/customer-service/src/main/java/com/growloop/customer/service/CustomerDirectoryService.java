@@ -39,10 +39,12 @@ public class CustomerDirectoryService {
             "fullName,desc", "lower(c.full_name) desc, c.id");
     private static final String SELECT = """
             select c.id, c.full_name, c.mobile_number, c.email, c.date_of_birth, m.joined_at, m.status,
-                   coalesce(p.marketing_consent, false) as marketing_consent
+                   coalesce(p.marketing_consent, false) as marketing_consent,
+                   s.total_purchases, s.last_purchase_at, s.loyalty_type, s.loyalty_balance
             from customer_memberships m
             join customers c on c.id = m.customer_id
             left join communication_preferences p on p.customer_id = c.id
+            left join customer_business_summaries s on s.customer_id = m.customer_id and s.business_id = m.business_id
             """;
 
     private final NamedParameterJdbcTemplate named;
@@ -122,13 +124,20 @@ public class CustomerDirectoryService {
     private static BusinessCustomer view(ResultSet rs, boolean full) throws SQLException {
         UUID id = rs.getObject("id", UUID.class);
         String mobile = rs.getString("mobile_number");
+        // Summary projection (Phase 4 L3); null until the first purchase or loyalty event for this membership.
+        Integer totalPurchases = (Integer) rs.getObject("total_purchases");
+        java.sql.Timestamp lastPurchase = rs.getTimestamp("last_purchase_at");
+        java.time.Instant lastPurchaseAt = lastPurchase == null ? null : lastPurchase.toInstant();
+        String loyaltyType = rs.getString("loyalty_type");
+        Long loyaltyBalance = (Long) rs.getObject("loyalty_balance");
         if (!full) {
             return new Limited("LIMITED", id, rs.getString("full_name"), mask(mobile), rs.getTimestamp("joined_at").toInstant(),
-                    null, null, null, null);
+                    totalPurchases, lastPurchaseAt, loyaltyType, loyaltyBalance);
         }
         Date dob = rs.getDate("date_of_birth");
         return new Full("FULL", id, rs.getString("full_name"), mobile, rs.getString("email"), dob == null ? null : dob.toLocalDate(),
-                rs.getTimestamp("joined_at").toInstant(), rs.getString("status"), rs.getBoolean("marketing_consent"), null, null, null, null);
+                rs.getTimestamp("joined_at").toInstant(), rs.getString("status"), rs.getBoolean("marketing_consent"), totalPurchases, lastPurchaseAt,
+                loyaltyType, loyaltyBalance);
     }
 
     private static UUID businessOf(GrowLoopPrincipal principal) {

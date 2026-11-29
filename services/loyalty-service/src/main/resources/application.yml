@@ -22,6 +22,10 @@ spring:
   flyway:
     enabled: true
     locations: classpath:db/migration
+  jackson:
+    deserialization:
+      # Requests never carry a businessId or balance: unknown fields are rejected, not ignored.
+      fail-on-unknown-properties: true
   kafka:
     bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
     consumer:
@@ -37,6 +41,14 @@ spring:
       properties:
         enable.idempotence: true
 
+growloop:
+  loyalty:
+    issuer: ${JWT_ISSUER:}
+    jwks-uri: ${IDENTITY_JWKS_URI:http://localhost:8081/.well-known/jwks.json}
+    idempotency-ttl: 24h
+    # Ledger/balance consistency check (alerts only; never edits history).
+    reconciliation-cron: ${LOYALTY_RECONCILIATION_CRON:0 0 * * * *}
+
 # Generated API docs are off unless explicitly enabled; the source of truth is contracts/<service>/openapi.yaml.
 springdoc:
   api-docs:
@@ -48,7 +60,8 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info
+        # metrics: event, dead-letter, reconciliation and Kafka consumer-lag meters (service port only; never routed by the Gateway).
+        include: health,info,metrics
   endpoint:
     health:
       probes:

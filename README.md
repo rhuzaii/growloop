@@ -5,9 +5,12 @@ Café-focused customer loyalty and engagement platform (B2B2C). Its parts:
 - a mobile-first, QR-accessible **Customer Portal**;
 - seven independently deployable **Spring Boot microservices**, each owning its own database.
 
-> **Status: Phase 3 (purchase management).** Phase 2 delivered owner registration, staff activation, sign-in, café selection
-> and customer OTP onboarding. Phase 3 adds recording purchases, history, owner/manager cancellation, idempotency, and
-> `PurchaseCreated`/`PurchaseCancelled` events, end to end through the Gateway. Loyalty and rewards arrive in Phases 4–5.
+> **Status: Phase 4 (loyalty engine).**
+> - **Phase 2:** onboarding and sign-in.
+> - **Phase 3:** purchases.
+> - **Phase 4:** stamp and points programs with immutable versions, an append-only loyalty ledger fed by purchase events,
+>   exact reversals on cancellation, and the loyalty screens in both portals.
+> - **Phase 5:** rewards and redemption.
 > Product truth: [`docs/product/00_ORIGINAL_GROWLOOP_PRD.md`](docs/product/00_ORIGINAL_GROWLOOP_PRD.md).
 > Approved architecture: [`docs/decisions/`](docs/decisions/README.md) (ADR-001…014) and the frozen v1 contracts in
 > [`docs/product/04_API_CONTRACTS.md`](docs/product/04_API_CONTRACTS.md) / [`05_EVENT_CONTRACTS.md`](docs/product/05_EVENT_CONTRACTS.md).
@@ -75,6 +78,13 @@ make dev-portals    # Business Portal http://localhost:5173 · Customer Portal h
    **Development OTP:** no SMS is sent; the code is the `GROWLOOP_DEV_OTP` value in your `.env`.
 
 End-to-end tests against this running stack: `set -a; source .env; set +a; make e2e`.
+
+## Try the Phase 4 journeys locally
+
+Also run `make run-loyalty`, then follow [`docs/testing/PHASE_4_MANUAL_TESTING_GUIDE.md`](docs/testing/PHASE_4_MANUAL_TESTING_GUIDE.md).
+- **Business Portal:** owners and managers configure programs under **Loyalty**. Each customer's page shows their stamps or points.
+- **Customer Portal:** customers see their stamp card or points on **Home** and **Loyalty**.
+- **Events:** `make loyalty-events` prints the published loyalty events; `make loyalty-dead-letters` prints the failed ones.
 
 ## Try the Phase 3 journeys locally
 

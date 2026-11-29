@@ -1,6 +1,7 @@
 import { request, requestWithMeta } from './http';
 import type {
-  ActivationCode, BusinessCustomer, BusinessCustomerPage, BusinessProfile, CancelPurchaseRequest, CreatePurchaseRequest, JoinLink,
+  ActivationCode, BusinessCustomer, CustomerLoyaltyAccount, EntryType, LedgerEntry, LedgerPage, LoyaltyAccountPage, LoyaltyProgram,
+  LoyaltyProgramDetail, LoyaltySummary, PreviewResponse, ProgramRequest, BusinessCustomerPage, BusinessProfile, CancelPurchaseRequest, CreatePurchaseRequest, JoinLink,
   OwnerRegistrationResponse, Purchase, PurchasePage, PurchaseStatus, RegistrationStatus, StaffMember, StaffPage, TokenResponse,
   UpdateBusinessRequest,
 } from './types';
@@ -71,4 +72,27 @@ export const api = {
     request<Purchase>(`/api/v1/purchases/${encodeURIComponent(purchaseId)}/cancel`, {
       method: 'POST', body, headers: { 'Idempotency-Key': idempotencyKey },
     }),
+
+  // Phase 4 — loyalty (contracts/loyalty). Award maths stays on the server (preview endpoint).
+  loyaltyPrograms: () => request<LoyaltyProgram[]>('/api/v1/loyalty/programs'),
+  loyaltyProgram: (programId: string) => request<LoyaltyProgramDetail>(`/api/v1/loyalty/programs/${encodeURIComponent(programId)}`),
+  createProgram: (body: ProgramRequest) => request<LoyaltyProgramDetail>('/api/v1/loyalty/programs', { method: 'POST', body }),
+  updateProgram: (programId: string, etag: string, body: ProgramRequest) =>
+    request<LoyaltyProgramDetail>(`/api/v1/loyalty/programs/${encodeURIComponent(programId)}`, { method: 'PUT', body, headers: { 'If-Match': etag } }),
+  activateProgram: (programId: string) =>
+    request<LoyaltyProgramDetail>(`/api/v1/loyalty/programs/${encodeURIComponent(programId)}/activate`, { method: 'POST' }),
+  deactivateProgram: (programId: string) =>
+    request<LoyaltyProgramDetail>(`/api/v1/loyalty/programs/${encodeURIComponent(programId)}/deactivate`, { method: 'POST' }),
+  deleteProgram: (programId: string) => request<undefined>(`/api/v1/loyalty/programs/${encodeURIComponent(programId)}`, { method: 'DELETE' }),
+  previewProgram: (body: { type: ProgramRequest['type']; earningRule: ProgramRequest['earningRule']; amounts: string[] }) =>
+    request<PreviewResponse>('/api/v1/loyalty/programs/preview', { method: 'POST', body }),
+  loyaltySummary: () => request<LoyaltySummary>('/api/v1/loyalty/summary'),
+  loyaltyAccounts: (params: { page?: number; size?: number; sort?: string }) =>
+    request<LoyaltyAccountPage>(`/api/v1/loyalty/accounts${query(params)}`),
+  loyaltyAccount: (customerId: string) => request<CustomerLoyaltyAccount>(`/api/v1/loyalty/accounts/${encodeURIComponent(customerId)}`),
+  loyaltyLedger: (params: { customerId?: string | undefined; entryType?: EntryType | undefined; from?: string | undefined; to?: string | undefined;
+    page?: number; size?: number }) =>
+    request<LedgerPage>(`/api/v1/loyalty/ledger${query(params)}`),
+  adjustLoyalty: (idempotencyKey: string, body: { customerId: string; delta: number; reason: string }) =>
+    request<LedgerEntry>('/api/v1/loyalty/adjustments', { method: 'POST', body, headers: { 'Idempotency-Key': idempotencyKey } }),
 };

@@ -1,0 +1,31 @@
+package com.growloop.loyalty.service;
+
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.MeterRegistry;
+import org.springframework.stereotype.Component;
+
+/** Event-processing metrics (L11), visible at /actuator/metrics on the service port. */
+@Component
+public class LoyaltyMetrics {
+
+    private final MeterRegistry registry;
+
+    LoyaltyMetrics(MeterRegistry registry) {
+        this.registry = registry;
+    }
+
+    public void event(String type, String outcome) {
+        Counter.builder("growloop.loyalty.events").description("Purchase events processed by Loyalty")
+                .tag("type", type).tag("outcome", outcome).register(registry).increment();
+    }
+
+    public void deadLetter(String topic) {
+        Counter.builder("growloop.loyalty.dead_letters").description("Events sent to a dead-letter topic")
+                .tag("topic", topic).register(registry).increment();
+    }
+
+    public void reconciliationMismatches(int count) {
+        Counter.builder("growloop.loyalty.reconciliation.mismatches").description("Accounts whose balance differs from the ledger")
+                .register(registry).increment(count);
+    }
+}
