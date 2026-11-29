@@ -1,0 +1,130 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contracts.growloop.example/events/engagement/MissionCompleted.v1.schema.json",
+  "title": "MissionCompleted v1 payload",
+  "description": "A customer completed a mission. Exactly once per (mission, customer), enforced by a unique completion; never revoked (E7). aggregateType MissionParticipation. Topic growloop.engagement.events.v1, key = customerId, producer engagement-service (transactional outbox, same transaction as the state change), envelope businessId = payload.businessId. No MVP consumer (ADR-015 G14). IDs, integers, dates and timestamps only: no personal data.",
+  "type": "object",
+  "required": [
+    "completionId",
+    "participationId",
+    "missionId",
+    "customerId",
+    "businessId",
+    "goals",
+    "outcomeKind",
+    "outcomeAmount",
+    "loyaltyType",
+    "sourceType",
+    "sourceId",
+    "completedAt"
+  ],
+  "properties": {
+    "completionId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Also the Loyalty bonusId when the outcome is LOYALTY_BONUS (G12)."
+    },
+    "participationId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "missionId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "customerId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Also the Kafka key."
+    },
+    "businessId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "goals": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 3,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "metric",
+          "target",
+          "current"
+        ],
+        "properties": {
+          "metric": {
+            "type": "string",
+            "enum": [
+              "VISIT_COUNT",
+              "PURCHASE_COUNT",
+              "CONSECUTIVE_VISIT_DAYS",
+              "LOYALTY_EARNED"
+            ]
+          },
+          "target": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "current": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Capped at target."
+          }
+        }
+      }
+    },
+    "outcomeKind": {
+      "type": "string",
+      "enum": [
+        "NONE",
+        "LOYALTY_BONUS"
+      ]
+    },
+    "outcomeAmount": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 1
+    },
+    "loyaltyType": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": [
+        "STAMPS",
+        "POINTS",
+        null
+      ]
+    },
+    "sourceType": {
+      "type": "string",
+      "enum": [
+        "PURCHASE",
+        "PURCHASE_CANCELLATION",
+        "LOYALTY_LEDGER",
+        "JOIN",
+        "RESUME",
+        "SETTINGS",
+        "RECONCILIATION"
+      ],
+      "description": "What caused the change (E4)."
+    },
+    "sourceId": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "uuid"
+    },
+    "completedAt": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "Z$"
+    }
+  },
+  "additionalProperties": true
+}

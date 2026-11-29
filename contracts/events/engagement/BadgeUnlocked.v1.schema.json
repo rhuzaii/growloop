@@ -1,0 +1,99 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contracts.growloop.example/events/engagement/BadgeUnlocked.v1.schema.json",
+  "title": "BadgeUnlocked v1 payload",
+  "description": "A customer unlocked a badge. Exactly once per (badge, customer), enforced by a unique achievement; never revoked. aggregateType Badge, aggregateId = badgeId. Topic growloop.engagement.events.v1, key = customerId, producer engagement-service (transactional outbox, same transaction as the state change), envelope businessId = payload.businessId. No MVP consumer (ADR-015 G14). IDs, integers, dates and timestamps only: no personal data.",
+  "type": "object",
+  "required": [
+    "achievementId",
+    "badgeId",
+    "customerId",
+    "businessId",
+    "metric",
+    "threshold",
+    "value",
+    "missionId",
+    "challengeId",
+    "sourceType",
+    "sourceId",
+    "unlockedAt"
+  ],
+  "properties": {
+    "achievementId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "badgeId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "customerId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Also the Kafka key."
+    },
+    "businessId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "metric": {
+      "type": "string",
+      "enum": [
+        "VISIT_COUNT",
+        "PURCHASE_COUNT",
+        "LONGEST_STREAK",
+        "MISSIONS_COMPLETED",
+        "LOYALTY_EARNED"
+      ]
+    },
+    "threshold": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "value": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "The customer's value when the badge unlocked (>= threshold)."
+    },
+    "missionId": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "uuid"
+    },
+    "challengeId": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "uuid"
+    },
+    "sourceType": {
+      "type": "string",
+      "enum": [
+        "PURCHASE",
+        "PURCHASE_CANCELLATION",
+        "LOYALTY_LEDGER",
+        "JOIN",
+        "RESUME",
+        "SETTINGS",
+        "RECONCILIATION"
+      ],
+      "description": "What caused the change (E4)."
+    },
+    "sourceId": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "uuid"
+    },
+    "unlockedAt": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "Z$"
+    }
+  },
+  "additionalProperties": true
+}

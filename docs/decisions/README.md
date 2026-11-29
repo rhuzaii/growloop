@@ -18,3 +18,4 @@ Accepted ADRs are binding and override older wording elsewhere in the contract p
 | [ADR-012](ADR-012-customer-account-erasure.md) | Customer account erasure with ledger integrity | A12 | Accepted |
 | [ADR-013](ADR-013-basic-reward-notifications.md) | Basic in-app reward notifications before the Notification Service | A2 | Accepted |
 | [ADR-014](ADR-014-technology-versions.md) | Technology versions and libraries | A14 | Accepted |
+| [ADR-015](ADR-015-engagement-service-and-gamification.md) | Engagement Service for missions, challenges, streaks and badges | OI-12 | Accepted |

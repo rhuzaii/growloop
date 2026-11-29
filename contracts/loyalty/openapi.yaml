@@ -654,6 +654,63 @@ paths:
           description: NO_LOYALTY_PROGRAM (the business has never activated a program).
           content: { application/problem+json: { schema: { $ref: '../shared/common.openapi.yaml#/components/schemas/ProblemDetails' } } }
 
+  /internal/v1/loyalty/bonuses:
+    post:
+      tags: [internal]
+      operationId: postBonus
+      summary: '[Phase 6, ADR-015 G12] Credit a mission or challenge bonus as an append-only BONUS entry (engagement-service only)'
+      description: |
+        Idempotent on `bonusId` (the Engagement completionId): the same bonusId with the same parameters returns the existing
+        entry (`200`); different parameters → `422 IDEMPOTENCY_MISMATCH`. Posted on the business's activated program (ACTIVE
+        or INACTIVE), creating the customer's account if needed, in one transaction with `LoyaltyBonusAwarded` v1 in the
+        outbox. The ledger allows one BONUS entry per bonusId. A bonus is never reversed automatically (ADR-015 E7).
+      servers: [ { url: 'http://loyalty-service:8085', description: Internal network } ]
+      security:
+        - serviceToken: [loyalty.bonuses]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/BonusRequest' }
+            examples:
+              default: { value: { bonusId: 7a8b9c0d-1e2f-4a3b-9c4d-5e6f7a8b9c0e, customerId: 0b9a7f43-2c1d-4e8a-b6f5-7d3e2a1c9b08, businessId: 1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f, loyaltyType: STAMPS, amount: 2, reason: 'Mission completed: Three-visit week' } }
+      responses:
+        '201':
+          description: Posted.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Bonus' }
+        '200':
+          description: Replay of the same bonusId; the existing entry.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Bonus' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '../shared/common.openapi.yaml#/components/responses/Unauthorized' }
+        '403': { $ref: '../shared/common.openapi.yaml#/components/responses/Forbidden' }
+        '422':
+          description: NO_LOYALTY_PROGRAM, LOYALTY_TYPE_MISMATCH or IDEMPOTENCY_MISMATCH. Definitive.
+          content: { application/problem+json: { schema: { $ref: '../shared/common.openapi.yaml#/components/schemas/ProblemDetails' } } }
+
+  /internal/v1/loyalty/bonuses/{bonusId}:
+    get:
+      tags: [internal]
+      operationId: getBonus
+      summary: '[Phase 6] Whether a bonus was posted (POSTED with the entry, or NONE), for Engagement retries'
+      servers: [ { url: 'http://loyalty-service:8085', description: Internal network } ]
+      security:
+        - serviceToken: [loyalty.bonuses]
+      parameters:
+        - { name: bonusId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: The bonus state.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BonusStatusView' }
+        '401': { $ref: '../shared/common.openapi.yaml#/components/responses/Unauthorized' }
+        '403': { $ref: '../shared/common.openapi.yaml#/components/responses/Forbidden' }
+
 components:
   securitySchemes:
     bearerAuth:
@@ -669,7 +726,8 @@ components:
           tokenUrl: http://identity-service:8081/internal/v1/oauth/token
           scopes:
             loyalty.holds: Create, read, consume and release redemption holds (rewards-service)
-            loyalty.programs.read: Read the activated program's type (rewards-service)
+            loyalty.programs.read: Read the activated program's type (rewards-service, engagement-service)
+            loyalty.bonuses: Post mission and challenge bonuses (engagement-service, Phase 6)
   parameters:
     HoldId:
       name: holdId
@@ -709,6 +767,40 @@ components:
         Retry-After: { $ref: '../shared/common.openapi.yaml#/components/headers/RetryAfter' }
       content: { application/problem+json: { schema: { $ref: '../shared/common.openapi.yaml#/components/schemas/ProblemDetails' } } }
   schemas:
+    BonusRequest:
+      type: object
+      additionalProperties: false
+      required: [bonusId, customerId, businessId, loyaltyType, amount, reason]
+      properties:
+        bonusId: { type: string, format: uuid, description: The Engagement completionId. }
+        customerId: { type: string, format: uuid }
+        businessId: { type: string, format: uuid }
+        loyaltyType: { $ref: '#/components/schemas/LoyaltyType' }
+        amount: { type: integer, minimum: 1, maximum: 10000 }
+        reason: { type: string, minLength: 5, maxLength: 200, description: Shown in ledger views. }
+    Bonus:
+      type: object
+      required: [bonusId, ledgerEntryId, accountId, customerId, businessId, loyaltyType, amount, balanceAfter, createdAt]
+      properties:
+        bonusId: { type: string, format: uuid }
+        ledgerEntryId: { type: string, format: uuid }
+        accountId: { type: string, format: uuid }
+        customerId: { type: string, format: uuid }
+        businessId: { type: string, format: uuid }
+        loyaltyType: { $ref: '#/components/schemas/LoyaltyType' }
+        amount: { type: integer, minimum: 1 }
+        balanceAfter: { type: integer }
+        createdAt: { type: string, format: date-time }
+    BonusStatusView:
+      type: object
+      required: [bonusId, status, bonus]
+      properties:
+        bonusId: { type: string, format: uuid }
+        status: { type: string, enum: [POSTED, NONE] }
+        bonus:
+          oneOf:
+            - $ref: '#/components/schemas/Bonus'
+            - type: 'null'
     HoldStatus:
       type: string
       enum: [HELD, CONSUMED, RELEASED]
@@ -765,11 +857,11 @@ components:
       enum: [DRAFT, ACTIVE, INACTIVE]
     EntryType:
       type: string
-      enum: [EARN, REVERSAL, ADJUSTMENT, REDEEM]
+      enum: [EARN, REVERSAL, ADJUSTMENT, REDEEM, BONUS]
       description: REDEEM is posted when Rewards consumes a hold (Phase 5, ADR-008); sourceType REDEMPTION_HOLD. The UI labels combine it with loyaltyType, e.g. "Stamp earned".
     SourceType:
       type: string
-      enum: [PURCHASE, ADJUSTMENT, REDEMPTION_HOLD]
+      enum: [PURCHASE, ADJUSTMENT, REDEMPTION_HOLD, ENGAGEMENT]
     StampEarningRule:
       type: object
       required: [kind, minimumPurchaseAmount, currency]

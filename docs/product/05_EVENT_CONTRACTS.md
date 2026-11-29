@@ -38,9 +38,10 @@ Rules:
 | Topic | Producer | Events | Consumers (group ID) |
 |---|---|---|---|
 | `growloop.customer.events.v1` **[New]** | Customer | `CustomerRegistered`, `CustomerMembershipStatusChanged`, `CustomerErasureRequested` | Purchase (`purchase-service-v1`), Loyalty (`loyalty-service-v1`), Rewards (`rewards-service-v1`); Identity (`identity-service-v1`) for `CustomerErasureRequested`; later Campaign, Notification, Analytics |
-| `growloop.purchase.events.v1` | Purchase | `PurchaseCreated`, `PurchaseCancelled` | Loyalty; Customer summary (`customer-service-v1`, Phase 4); later Analytics |
-| `growloop.loyalty.events.v1` | Loyalty | `LoyaltyAwarded`, `LoyaltyReversed` **[New]**, `LoyaltyAdjusted` **[New]**, `LoyaltyRedeemed` **[New]** | **Rewards** (unlock detection, ADR-007); Customer summary (Phase 4); later Notification, Analytics |
+| `growloop.purchase.events.v1` | Purchase | `PurchaseCreated`, `PurchaseCancelled` | Loyalty; Customer summary (`customer-service-v1`, Phase 4); Engagement (`engagement-service-v1`, Phase 6); later Analytics |
+| `growloop.loyalty.events.v1` | Loyalty | `LoyaltyAwarded`, `LoyaltyReversed` **[New]**, `LoyaltyAdjusted` **[New]**, `LoyaltyRedeemed` **[New]**, `LoyaltyBonusAwarded` **[New: Phase 6, ADR-015]** | **Rewards** (unlock detection, ADR-007); Customer summary (Phase 4); Engagement (`engagement-service-v1`, EARN/REVERSAL of purchases only, Phase 6); later Notification, Analytics |
 | `growloop.reward.events.v1` | Rewards | `RewardUnlocked` **[Changed producer: Rewards]**, `RewardRedemptionRequested` (informational), `RewardRedeemed` | **No MVP consumer.** Loyalty is **removed** as a consumer (ADR-008). Later Notification, Analytics |
+| `growloop.engagement.events.v1` **[New: Phase 6, ADR-015]** | Engagement | `MissionStarted`, `MissionProgressUpdated`, `MissionCompleted`, `ChallengeCompleted`, `StreakUpdated`, `StreakMilestoneReached`, `BadgeUnlocked` | **No MVP consumer.** Later Notification, Analytics |
 | `growloop.privacy.erasure-confirmations.v1` **[New, Phase 6]** | Identity, Customer, Purchase, Loyalty, Rewards (later Campaign, Notification, Analytics) | `CustomerErasureCompleted` | Customer (`customer-service-v1`) |
 | Later `growloop.notification.commands.v1` | Domain services | `NotificationRequested` | Notification |
 
@@ -188,6 +189,10 @@ Emitted only when the redemption reaches `REDEEMED`, that is, after Loyalty has 
 ### Redemption–loyalty consistency (resolved)
 - The original document offered Option A (synchronous) and Option B (events). **Option A is selected**, refined as idempotent hold → consume → release keyed by `redemptionId`, with a `REDEEMING` state in Rewards (ADR-008).
 - Rewards and Loyalty never independently decrement balances; only Loyalty posts ledger entries.
+
+### Engagement events and `LoyaltyBonusAwarded` **[New: Phase 6, ADR-015]**
+- Schemas: `contracts/events/engagement/*.v1.schema.json` and `contracts/events/loyalty/LoyaltyBonusAwarded.v1.schema.json`; rules in `contracts/engagement/README.md`.
+- `LoyaltyBonusAwarded` has the shape of the other loyalty events with `entryType BONUS`, `sourceType ENGAGEMENT` and `sourceId` = the Engagement completionId. Rewards and Customer apply it like any balance change (amends ADR-010 entry types).
 
 ## 4. Reliability contract
 

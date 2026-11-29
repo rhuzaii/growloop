@@ -25,3 +25,5 @@ apis:
     root: loyalty/openapi.yaml
   rewards:
     root: rewards/openapi.yaml
+  engagement:
+    root: engagement/openapi.yaml

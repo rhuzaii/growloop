@@ -1,0 +1,16 @@
+{
+  "ledgerEntryId": "7a8b9c0d-1e2f-4a3b-8c4d-5e6f7a8b9c0d",
+  "accountId": "8b9c0d1e-2f3a-4b4c-9d5e-6f7a8b9c0d1e",
+  "customerId": "2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e",
+  "businessId": "1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f",
+  "programId": "5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b",
+  "programVersionId": "6f7a8b9c-0d1e-4f2a-9b3c-4d5e6f7a8b9c",
+  "loyaltyType": "STAMPS",
+  "entryType": "BONUS",
+  "delta": 2,
+  "balanceAfter": 5,
+  "accountSequence": 9,
+  "sourceType": "PURCHASE",
+  "sourceId": "7a8b9c0d-1e2f-4a3b-9c4d-5e6f7a8b9c0e",
+  "postedAt": "2026-12-03T10:00:01Z"
+}

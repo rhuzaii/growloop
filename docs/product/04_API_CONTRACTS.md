@@ -11,6 +11,8 @@
 > **Phase 4 transcription (approved 2026-11-28):** `contracts/loyalty/openapi.yaml` and `contracts/loyalty/README.md` are authoritative for field-level detail. The approved decisions L1–L12 are marked **[Phase 4 L#]** below.
 >
 > **Phase 5 transcription (approved 2026-11-29):** `contracts/rewards/openapi.yaml`, `contracts/rewards/README.md` and the `internal` tag of `contracts/loyalty/openapi.yaml` are authoritative for field-level detail. The approved decisions R1–R16 are marked **[Phase 5 R#]** below.
+>
+> **Phase 6 transcription (approved 2026-11-29):** `contracts/engagement/openapi.yaml` and `contracts/engagement/README.md` (decisions E1–E12) are authoritative for the new Engagement Service (ADR-015). Loyalty gains the internal bonus API (§11) and the `BONUS` ledger entry type.
 
 ## 1. Contract rules
 
@@ -473,13 +475,18 @@ Routes are evaluated **in order**; the first match wins.
 | Loyalty | `POST /internal/v1/loyalty/holds/{holdId}/consume` | rewards-service | `loyalty.holds` |
 | Loyalty | `POST /internal/v1/loyalty/holds/{holdId}/release` | rewards-service | `loyalty.holds` |
 | Loyalty | `GET /internal/v1/loyalty/holds/{holdId}` | rewards-service | `loyalty.holds` |
-| Loyalty | `GET /internal/v1/loyalty/programs/activated?businessId=` → `{businessId, programId, loyaltyType, status, rewardThreshold}` **[Phase 5 R10]** | rewards-service | `loyalty.programs.read` |
+| Loyalty | `GET /internal/v1/loyalty/programs/activated?businessId=` → `{businessId, programId, loyaltyType, status, rewardThreshold}` **[Phase 5 R10]** | rewards-service, engagement-service **[Phase 6]** | `loyalty.programs.read` |
+| Loyalty | `POST /internal/v1/loyalty/bonuses` `{bonusId, customerId, businessId, loyaltyType, amount, reason}` and `GET /internal/v1/loyalty/bonuses/{bonusId}`: idempotent BONUS ledger entry **[Phase 6, ADR-015 G12]** | engagement-service | `loyalty.bonuses` |
 
 All internal endpoints are idempotent as defined in their ADRs, use Problem Details errors, and require connect/read timeouts on the caller (1 s / 3 s by default).
 
 **[Phase 2 C11]** The OpenAPI documents list additional, more specific error codes, for example `GRANT_ALREADY_EXISTS`, `IDEMPOTENCY_MISMATCH`, `VERSION_CONFLICT`, `STAFF_ALREADY_EXISTS`, `ROLE_CHANGE_PENDING`, `INVALID_CLIENT`, `INVALID_SCOPE` and `PRECONDITION_FAILED`.
 
 **[Phase 2 C12]** The internal owner-activation response (`POST /internal/v1/owner-activations`) also returns the owner's `email` and `displayName` (additive), so Business can create the owner's staff-directory row.
+
+## 11a. Engagement Service — Person B **[New: ADR-015, Phase 6]**
+
+Endpoints under `/api/v1/engagement/**` (Gateway route, bearer): settings, missions, challenges, badges, participants, streaks and summary for business users; `/api/v1/engagement/me/**` for customers (dashboard, missions with join, challenges, streak, badges, achievements). No endpoint writes progress, streaks, completions or achievements. Field-level detail: `contracts/engagement/openapi.yaml`.
 
 ## 12. Cross-service API rules
 

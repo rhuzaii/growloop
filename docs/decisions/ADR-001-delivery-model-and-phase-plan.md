@@ -81,3 +81,6 @@ For the phase plan:
 - [x] Root `CLAUDE.md` §3
 - [ ] OpenAPI: n/a
 - [ ] Event schema: n/a
+
+## Amendment (2026-11-29, ADR-015)
+Phase 6 is now customer engagement and gamification. The former Phase 6 (end-to-end hardening, erasure workflow, summary dashboard) moves to Phase 8, after Phase 7 (campaigns, notifications, analytics); production readiness becomes Phase 9.

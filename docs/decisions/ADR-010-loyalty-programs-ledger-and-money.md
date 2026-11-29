@@ -120,3 +120,6 @@ PRD §5.5 lists configuration fields missing from the original contract. The ori
 - [x] API contract (`04` §7, §8)
 - [x] Event schema (`05`)
 - [x] Data ownership (`06` §1, §7)
+
+## Amendment (2026-11-29, ADR-015 G12)
+A fifth ledger entry type, `BONUS` (`sourceType ENGAGEMENT`, `sourceId` = the Engagement completionId, `delta > 0`), is posted only through the internal bonus API, at most once per bonusId, and published as `LoyaltyBonusAwarded` v1. It is append-only like every entry and is never reversed automatically.

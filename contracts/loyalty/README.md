@@ -131,3 +131,9 @@ Endpoints, idempotency and errors: `contracts/loyalty/openapi.yaml`, tag `intern
   - `<topic>.dlt` (`make loyalty-dead-letters`);
   - the counters above;
   - `purchase_outcomes` (outcome per purchase).
+
+## 6. Bonuses (Phase 6, ADR-015 G12) — internal API for engagement-service
+- `POST /internal/v1/loyalty/bonuses` and `GET /internal/v1/loyalty/bonuses/{bonusId}` (scope `loyalty.bonuses`, client `engagement-service`).
+- Idempotent on `bonusId` (the Engagement completionId); a different body for the same bonusId → `422 IDEMPOTENCY_MISMATCH`.
+- Posts one append-only `BONUS` entry (`sourceType ENGAGEMENT`) on the business's activated program, creating the account if needed, with `LoyaltyBonusAwarded` v1 in the outbox, in one transaction. Unique BONUS entry per `source_id`.
+- Errors: `422 NO_LOYALTY_PROGRAM`, `422 LOYALTY_TYPE_MISMATCH`. A bonus is never reversed automatically; owners can post an ADJUSTMENT.

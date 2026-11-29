@@ -1,0 +1,1183 @@
+openapi: 3.1.1
+info:
+  title: GrowLoop Engagement Service
+  version: 1.0.0
+  description: |
+    Owner: Person B (Business Portal engagement screens: Person A). Missions, challenges, visit streaks, badges and
+    achievements (ADR-015, decisions G1–G16 and Phase 6 decisions E1–E12 in `contracts/engagement/README.md`).
+
+    **Trusted progress only.** Progress, streaks and achievements are derived by the server from Purchase and Loyalty
+    events. No endpoint accepts progress, streak values, completions or badge unlocks from a client.
+
+    **Tenant scope.** Business users act only on the business in the token's `business_id`; requests never carry a
+    `businessId` for them, and unknown body fields are rejected. Customers act only on `sub`; their `businessId` selection
+    is checked against Engagement's customer-link projection (ADR-006). Another business's item answers like a missing one.
+
+    **Roles (ADR-011 §3).**
+
+    | Operation | OWNER | MANAGER | STAFF | CUSTOMER |
+    |---|:-:|:-:|:-:|:-:|
+    | Settings (time zone, streak rules) | yes | yes | read | no |
+    | Create, edit, activate, pause, end, archive missions, challenges, badges | yes | yes | no | no |
+    | List and view missions, challenges, badges | yes | yes | yes | no |
+    | Participants, unlocks, streak participation, summary | yes | yes | no | no |
+    | Own engagement: missions, challenges, streak, badges, achievements; join | no | no | no | own cafés |
+
+    **Calendar days.** A visit is a business-local calendar day with at least one qualifying purchase. The day is the
+    purchase's `purchasedAt` in the business's configured `timeZone` (default Asia/Kolkata), never the server's zone.
+servers:
+  - url: http://localhost:8080
+    description: Local Gateway
+tags:
+  - name: settings
+    description: Business engagement settings (time zone, streak rules).
+  - name: missions
+    description: Mission management (OWNER, MANAGER; STAFF read).
+  - name: challenges
+    description: Challenge management.
+  - name: badges
+    description: Badge management.
+  - name: insights
+    description: Engagement summary, participants and streak participation for the business.
+  - name: customer
+    description: The calling customer's own engagement.
+paths:
+  /api/v1/engagement/settings:
+    get:
+      tags: [settings]
+      operationId: getEngagementSettings
+      summary: The business's engagement settings (defaults until saved)
+      security: [ { bearerAuth: [] } ]
+      responses:
+        '200':
+          description: Settings.
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Settings' }
+              examples:
+                default: { value: { timeZone: Asia/Kolkata, streak: { enabled: true, allowedGapDays: 0, milestones: [3, 7, 14], minimumPurchaseAmount: '0.00' }, etag: '"1"', updatedAt: null } }
+        '401': { $ref: '../shared/common.openapi.yaml#/components/responses/Unauthorized' }
+        '403': { $ref: '../shared/common.openapi.yaml#/components/responses/Forbidden' }
+    put:
+      tags: [settings]
+      operationId: updateEngagementSettings
+      summary: Change the time zone and streak rules (OWNER, MANAGER; `If-Match`)
+      description: |
+        A change of `timeZone`, `allowedGapDays` or `minimumPurchaseAmount` applies to visits recorded from now on and to the
+        recomputation of current (not yet completed) progress and current streaks. Completed missions, unlocked badges and
+        reached milestones are never changed (E7).
+      security: [ { bearerAuth: [] } ]
+      parameters:
+        - $ref: '../shared/common.openapi.yaml#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SettingsRequest' }
+      responses:
+        '200':
+          description: Saved.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Settings' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '../shared/common.openapi.yaml#/components/responses/Unauthorized' }
+        '403': { $ref: '../shared/common.openapi.yaml#/components/responses/Forbidden' }
+        '412': { $ref: '#/components/responses/PreconditionFailed' }
+        '428': { $ref: '#/components/responses/PreconditionRequired' }
+
+  /api/v1/engagement/missions:
+    get:
+      tags: [missions]
+      operationId: listMissions
+      summary: Missions of the business, newest first (OWNER, MANAGER, STAFF)
+      security: [ { bearerAuth: [] } ]
+      parameters:
+        - { name: status, in: query, required: false, schema: { $ref: '#/components/schemas/MissionStatus' } }
+        - $ref: '../shared/common.openapi.yaml#/components/parameters/Page'
+        - $ref: '../shared/common.openapi.yaml#/components/parameters/Size'
+      responses:
+        '200':
+          description: A page of missions.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MissionPage' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '../shared/common.openapi.yaml#/components/responses/Unauthorized' }
+        '403': { $ref: '../shared/common.openapi.yaml#/components/responses/Forbidden' }
+    post:
+      tags: [missions]
+      operationId: createMission
+      summary: Create a mission as DRAFT (OWNER, MANAGER)
+      security: [ { bearerAuth: [] } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MissionRequest' }
+            examples:
+              threeVisits: { value: { name: Three-visit week, description: Visit us three times this month, category: Visits, type: VISIT_COUNT, goals: [ { metric: VISIT_COUNT, target: 3, withinDays: null } ], minimumPurchaseAmount: '100.00', startsAt: '2026-12-01T00:00:00Z', endsAt: '2026-12-31T18:30:00Z', participation: JOIN_REQUIRED, maxParticipants: null, outcome: { kind: LOYALTY_BONUS, amount: 2 } } }
+              combination: { value: { name: Weekend regular, description: null, category: null, type: COMBINATION, goals: [ { metric: VISIT_COUNT, target: 3, withinDays: null }, { metric: PURCHASE_COUNT, target: 2, withinDays: 7 } ], minimumPurchaseAmount: '200.00', startsAt: '2026-12-01T00:00:00Z', endsAt: null, participation: AUTO, maxParticipants: 500, outcome: { kind: NONE, amount: null } } }
+      responses:
+        '201':
+          description: The DRAFT mission.
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Mission' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '../shared/common.openapi.yaml#/components/responses/Unauthorized' }
+        '403': { $ref: '../shared/common.openapi.yaml#/components/responses/Forbidden' }
+
+  /api/v1/engagement/missions/{missionId}:
+    parameters:
+      - $ref: '#/components/parameters/MissionId'
+    get:
+      tags: [missions]
+      operationId: getMission
+      summary: One mission with completion figures (OWNER, MANAGER, STAFF)
+      security: [ { bearerAuth: [] } ]
+      responses:
+        '200':
+          description: The mission.
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Mission' }
+        '401': { $ref: '../shared/common.openapi.yaml#/components/responses/Unauthorized' }
+        '403': { $ref: '../shared/common.openapi.yaml#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [missions]
+      operationId: updateMission
+      summary: Edit a mission (OWNER, MANAGER; `If-Match`)
+      description: |
+        A DRAFT can change everything. Once activated, only `name`, `description`, `category`, `endsAt` (not earlier than
+        now) and `maxParticipants` (not below the current participant count) may change; any other difference →
+        `422 MISSION_GOAL_LOCKED`. ENDED and ARCHIVED missions cannot be edited.
+      security: [ { bearerAuth: [] } ]
+      parameters:
+        - $ref: '../shared/common.openapi.yaml#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MissionRequest' }
+      responses:
+        '200':
+          description: The mission.
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Mission' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '../shared/common.openapi.yaml#/components/responses/Unauthorized' }
+        '403': { $ref: '../shared/common.openapi.yaml#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/InvalidState' }
+        '412': { $ref: '#/components/responses/PreconditionFailed' }
+        '422':
+          description: MISSION_GOAL_LOCKED.
+          content: { application/problem+json: { schema: { $ref: '../shared/common.openapi.yaml#/components/schemas/ProblemDetails' } } }
+        '428': { $ref: '#/components/responses/PreconditionRequired' }
+
+  /api/v1/engagement/missions/{missionId}/{action}:
+    parameters:
+      - $ref: '#/components/parameters/MissionId'
+      - name: action
+        in: path
+        required: true
+        schema: { type: string, enum: [activate, pause, end, archive] }
+    post:
+      tags: [missions]
+      operationId: changeMissionStatus
+      summary: 'Lifecycle: DRAFT/PAUSED → ACTIVE (activate), ACTIVE → PAUSED (pause), ACTIVE/PAUSED → ENDED (end), DRAFT/ENDED → ARCHIVED (archive)'
+      description: |
+        Activation re-validates the mission, requires `endsAt` (if set) in the future and, for a LOYALTY_BONUS outcome, an
+        activated loyalty program of the café (checked with Loyalty). A repeated request for the current state answers
+        `200` unchanged. While PAUSED, progress is still recorded but missions do not complete and nobody can join; on
+        resume, participants who already meet the goal complete immediately. ENDED and ARCHIVED are final; history is kept.
+      security: [ { bearerAuth: [] } ]
+      responses:
+        '200':
+          description: The mission in its new status.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Mission' }
+        '401': { $ref: '../shared/common.openapi.yaml#/components/responses/Unauthorized' }
+        '403': { $ref: '../shared/common.openapi.yaml#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/InvalidState' }
+        '422':
+          description: CONFIGURATION_INVALID or NO_LOYALTY_PROGRAM.
+          content: { application/problem+json: { schema: { $ref: '../shared/common.openapi.yaml#/components/schemas/ProblemDetails' } } }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
+
+  /api/v1/engagement/missions/{missionId}/participants:
+    parameters:
+      - $ref: '#/components/parameters/MissionId'
+    get:
+      tags: [insights]
+      operationId: listMissionParticipants
+      summary: Participants and their progress, most progressed first (OWNER, MANAGER)
+      description: Customer names are not in Engagement; the Business Portal looks them up with `GET /api/v1/customers?ids=` (D4).
+      security: [ { bearerAuth: [] } ]
+      parameters:
+        - { name: status, in: query, required: false, schema: { $ref: '#/components/schemas/ParticipationStatus' } }
+        - $ref: '../shared/common.openapi.yaml#/components/parameters/Page'
+        - $ref: '../shared/common.openapi.yaml#/components/parameters/Size'
+      responses:
+        '200':
+          description: A page of participants.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ParticipantPage' }
+        '401': { $ref: '../shared/common.openapi.yaml#/components/responses/Unauthorized' }
+        '403': { $ref: '../shared/common.openapi.yaml#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/v1/engagement/challenges:
+    get:
+      tags: [challenges]
+      operationId: listChallenges
+      summary: Challenges of the business (OWNER, MANAGER, STAFF)
+      security: [ { bearerAuth: [] } ]
+      parameters:
+        - { name: status, in: query, required: false, schema: { $ref: '#/components/schemas/ChallengeStatus' } }
+        - $ref: '../shared/common.openapi.yaml#/components/parameters/Page'
+        - $ref: '../shared/common.openapi.yaml#/components/parameters/Size'
+      responses:
+        '200':
+          description: A page of challenges.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ChallengePage' }
+        '401': { $ref: '../shared/common.openapi.yaml#/components/responses/Unauthorized' }
+        '403': { $ref: '../shared/common.openapi.yaml#/components/responses/Forbidden' }
+    post:
+      tags: [challenges]
+      operationId: createChallenge
+      summary: Create a challenge as DRAFT grouping 2–5 missions of the business (OWNER, MANAGER)
+      security: [ { bearerAuth: [] } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ChallengeRequest' }
+      responses:
+        '201':
+          description: The DRAFT challenge.
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Challenge' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '../shared/common.openapi.yaml#/components/responses/Unauthorized' }
+        '403': { $ref: '../shared/common.openapi.yaml#/components/responses/Forbidden' }
+        '422':
+          description: CONFIGURATION_INVALID (a mission of another business, an archived mission, or a duplicate).
+          content: { application/problem+json: { schema: { $ref: '../shared/common.openapi.yaml#/components/schemas/ProblemDetails' } } }
+
+  /api/v1/engagement/challenges/{challengeId}:
+    parameters:
+      - $ref: '#/components/parameters/ChallengeId'
+    get:
+      tags: [challenges]
+      operationId: getChallenge
+      summary: One challenge with completion figures
+      security: [ { bearerAuth: [] } ]
+      responses:
+        '200':
+          description: The challenge.
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Challenge' }
+        '401': { $ref: '../shared/common.openapi.yaml#/components/responses/Unauthorized' }
+        '403': { $ref: '../shared/common.openapi.yaml#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [challenges]
+      operationId: updateChallenge
+      summary: Edit a challenge (OWNER, MANAGER; `If-Match`); after activation only name, description and endsAt change
+      security: [ { bearerAuth: [] } ]
+      parameters:
+        - $ref: '../shared/common.openapi.yaml#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ChallengeRequest' }
+      responses:
+        '200':
+          description: The challenge.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Challenge' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '../shared/common.openapi.yaml#/components/responses/Unauthorized' }
+        '403': { $ref: '../shared/common.openapi.yaml#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/InvalidState' }
+        '412': { $ref: '#/components/responses/PreconditionFailed' }
+        '422':
+          description: CHALLENGE_LOCKED or CONFIGURATION_INVALID.
+          content: { application/problem+json: { schema: { $ref: '../shared/common.openapi.yaml#/components/schemas/ProblemDetails' } } }
+        '428': { $ref: '#/components/responses/PreconditionRequired' }
+
+  /api/v1/engagement/challenges/{challengeId}/{action}:
+    parameters:
+      - $ref: '#/components/parameters/ChallengeId'
+      - name: action
+        in: path
+        required: true
+        schema: { type: string, enum: [activate, end, archive] }
+    post:
+      tags: [challenges]
+      operationId: changeChallengeStatus
+      summary: 'Lifecycle: DRAFT → ACTIVE (activate; all its missions must be ACTIVE or PAUSED), ACTIVE → ENDED, DRAFT/ENDED → ARCHIVED'
+      security: [ { bearerAuth: [] } ]
+      responses:
+        '200':
+          description: The challenge in its new status.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Challenge' }
+        '401': { $ref: '../shared/common.openapi.yaml#/components/responses/Unauthorized' }
+        '403': { $ref: '../shared/common.openapi.yaml#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/InvalidState' }
+        '422':
+          description: CONFIGURATION_INVALID or NO_LOYALTY_PROGRAM.
+          content: { application/problem+json: { schema: { $ref: '../shared/common.openapi.yaml#/components/schemas/ProblemDetails' } } }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
+
+  /api/v1/engagement/challenges/{challengeId}/participants:
+    parameters:
+      - $ref: '#/components/parameters/ChallengeId'
+    get:
+      tags: [insights]
+      operationId: listChallengeParticipants
+      summary: Challenge participants and how many of its missions each has completed (OWNER, MANAGER)
+      security: [ { bearerAuth: [] } ]
+      parameters:
+        - $ref: '../shared/common.openapi.yaml#/components/parameters/Page'
+        - $ref: '../shared/common.openapi.yaml#/components/parameters/Size'
+      responses:
+        '200':
+          description: A page of participants.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ParticipantPage' }
+        '401': { $ref: '../shared/common.openapi.yaml#/components/responses/Unauthorized' }
+        '403': { $ref: '../shared/common.openapi.yaml#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/v1/engagement/badges:
+    get:
+      tags: [badges]
+      operationId: listBadges
+      summary: Badges of the business with unlock counts (OWNER, MANAGER, STAFF)
+      security: [ { bearerAuth: [] } ]
+      parameters:
+        - { name: status, in: query, required: false, schema: { $ref: '#/components/schemas/BadgeStatus' } }
+      responses:
+        '200':
+          description: All badges of the business (a business has few; not paged).
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/Badge' } }
+        '401': { $ref: '../shared/common.openapi.yaml#/components/responses/Unauthorized' }
+        '403': { $ref: '../shared/common.openapi.yaml#/components/responses/Forbidden' }
+    post:
+      tags: [badges]
+      operationId: createBadge
+      summary: Create a badge as DRAFT (OWNER, MANAGER)
+      security: [ { bearerAuth: [] } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/BadgeRequest' }
+            examples:
+              firstVisit: { value: { name: First Visit, description: Your first visit with us, category: Milestones, icon: CUP, condition: { metric: VISIT_COUNT, threshold: 1 } } }
+              weekWarrior: { value: { name: Week Warrior, description: Seven days in a row, category: Streaks, icon: FLAME, condition: { metric: LONGEST_STREAK, threshold: 7 } } }
+      responses:
+        '201':
+          description: The DRAFT badge.
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Badge' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '../shared/common.openapi.yaml#/components/responses/Unauthorized' }
+        '403': { $ref: '../shared/common.openapi.yaml#/components/responses/Forbidden' }
+
+  /api/v1/engagement/badges/{badgeId}:
+    parameters:
+      - $ref: '#/components/parameters/BadgeId'
+    get:
+      tags: [badges]
+      operationId: getBadge
+      summary: One badge
+      security: [ { bearerAuth: [] } ]
+      responses:
+        '200':
+          description: The badge.
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Badge' }
+        '401': { $ref: '../shared/common.openapi.yaml#/components/responses/Unauthorized' }
+        '403': { $ref: '../shared/common.openapi.yaml#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [badges]
+      operationId: updateBadge
+      summary: Edit a badge (OWNER, MANAGER; `If-Match`); the condition is locked once the badge has been activated
+      security: [ { bearerAuth: [] } ]
+      parameters:
+        - $ref: '../shared/common.openapi.yaml#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/BadgeRequest' }
+      responses:
+        '200':
+          description: The badge.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Badge' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '../shared/common.openapi.yaml#/components/responses/Unauthorized' }
+        '403': { $ref: '../shared/common.openapi.yaml#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '412': { $ref: '#/components/responses/PreconditionFailed' }
+        '422':
+          description: BADGE_CONDITION_LOCKED.
+          content: { application/problem+json: { schema: { $ref: '../shared/common.openapi.yaml#/components/schemas/ProblemDetails' } } }
+        '428': { $ref: '#/components/responses/PreconditionRequired' }
+
+  /api/v1/engagement/badges/{badgeId}/{action}:
+    parameters:
+      - $ref: '#/components/parameters/BadgeId'
+      - name: action
+        in: path
+        required: true
+        schema: { type: string, enum: [activate, deactivate] }
+    post:
+      tags: [badges]
+      operationId: changeBadgeStatus
+      summary: DRAFT/INACTIVE → ACTIVE, ACTIVE → INACTIVE (OWNER, MANAGER); unlocked badges stay with customers
+      security: [ { bearerAuth: [] } ]
+      responses:
+        '200':
+          description: The badge in its new status.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Badge' }
+        '401': { $ref: '../shared/common.openapi.yaml#/components/responses/Unauthorized' }
+        '403': { $ref: '../shared/common.openapi.yaml#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/InvalidState' }
+
+  /api/v1/engagement/badges/{badgeId}/unlocks:
+    parameters:
+      - $ref: '#/components/parameters/BadgeId'
+    get:
+      tags: [insights]
+      operationId: listBadgeUnlocks
+      summary: Who unlocked this badge and when, newest first (OWNER, MANAGER)
+      security: [ { bearerAuth: [] } ]
+      parameters:
+        - $ref: '../shared/common.openapi.yaml#/components/parameters/Page'
+        - $ref: '../shared/common.openapi.yaml#/components/parameters/Size'
+      responses:
+        '200':
+          description: A page of achievements for this badge.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AchievementPage' }
+        '401': { $ref: '../shared/common.openapi.yaml#/components/responses/Unauthorized' }
+        '403': { $ref: '../shared/common.openapi.yaml#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/v1/engagement/streaks:
+    get:
+      tags: [insights]
+      operationId: listStreaks
+      summary: Streak participation at the business, longest current streak first (OWNER, MANAGER)
+      security: [ { bearerAuth: [] } ]
+      parameters:
+        - { name: status, in: query, required: false, schema: { $ref: '#/components/schemas/StreakStatus' } }
+        - $ref: '../shared/common.openapi.yaml#/components/parameters/Page'
+        - $ref: '../shared/common.openapi.yaml#/components/parameters/Size'
+      responses:
+        '200':
+          description: A page of customer streaks.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StreakPage' }
+        '401': { $ref: '../shared/common.openapi.yaml#/components/responses/Unauthorized' }
+        '403': { $ref: '../shared/common.openapi.yaml#/components/responses/Forbidden' }
+
+  /api/v1/engagement/summary:
+    get:
+      tags: [insights]
+      operationId: getEngagementSummary
+      summary: Engagement dashboard of the business, from stored engagement data only (OWNER, MANAGER)
+      security: [ { bearerAuth: [] } ]
+      responses:
+        '200':
+          description: Counts and recent activity.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Summary' }
+        '401': { $ref: '../shared/common.openapi.yaml#/components/responses/Unauthorized' }
+        '403': { $ref: '../shared/common.openapi.yaml#/components/responses/Forbidden' }
+
+  /api/v1/engagement/me:
+    get:
+      tags: [customer]
+      operationId: getMyEngagement
+      summary: The calling customer's engagement dashboard at one café
+      description: Café selection as in ADR-006 (`businessId` optional; several cafés without it → `400 BUSINESS_CONTEXT_REQUIRED`).
+      security: [ { bearerAuth: [] } ]
+      parameters:
+        - $ref: '#/components/parameters/BusinessSelection'
+      responses:
+        '200':
+          description: Active missions with progress, streak, badge counts and recent achievements.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MyEngagement' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '../shared/common.openapi.yaml#/components/responses/Unauthorized' }
+        '403': { $ref: '../shared/common.openapi.yaml#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/LinkPending' }
+
+  /api/v1/engagement/me/missions:
+    get:
+      tags: [customer]
+      operationId: listMyMissions
+      summary: Missions visible to the customer with their own participation and progress
+      description: |
+        `AVAILABLE`: ACTIVE or PAUSED missions inside their window that the customer has not completed.
+        `COMPLETED`: missions the customer completed (any mission status). Default: both.
+      security: [ { bearerAuth: [] } ]
+      parameters:
+        - $ref: '#/components/parameters/BusinessSelection'
+        - { name: view, in: query, required: false, schema: { type: string, enum: [AVAILABLE, COMPLETED] } }
+      responses:
+        '200':
+          description: The missions (a café has few; not paged).
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/MyMission' } }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '../shared/common.openapi.yaml#/components/responses/Unauthorized' }
+        '403': { $ref: '../shared/common.openapi.yaml#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/LinkPending' }
+
+  /api/v1/engagement/me/missions/{missionId}:
+    parameters:
+      - $ref: '#/components/parameters/MissionId'
+    get:
+      tags: [customer]
+      operationId: getMyMission
+      summary: One mission with the customer's progress
+      security: [ { bearerAuth: [] } ]
+      responses:
+        '200':
+          description: The mission.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MyMission' }
+        '401': { $ref: '../shared/common.openapi.yaml#/components/responses/Unauthorized' }
+        '403': { $ref: '../shared/common.openapi.yaml#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/LinkPending' }
+
+  /api/v1/engagement/me/missions/{missionId}/join:
+    parameters:
+      - $ref: '#/components/parameters/MissionId'
+    post:
+      tags: [customer]
+      operationId: joinMission
+      summary: Join a JOIN_REQUIRED mission (idempotent); progress counts from the join time
+      description: |
+        Requires an ACTIVE mission inside its window, an ACTIVE membership at its café and a free place under
+        `maxParticipants` (checked under a row lock). Joining twice returns `200` with the existing participation.
+        AUTO missions need no join (`409 MISSION_NOT_JOINABLE`). No request body.
+      security: [ { bearerAuth: [] } ]
+      responses:
+        '201':
+          description: Joined.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MyMission' }
+        '200':
+          description: Already joined.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MyMission' }
+        '401': { $ref: '../shared/common.openapi.yaml#/components/responses/Unauthorized' }
+        '403': { $ref: '../shared/common.openapi.yaml#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: MISSION_NOT_JOINABLE, MISSION_FULL, CUSTOMER_MEMBERSHIP_NOT_ACTIVE or CUSTOMER_LINK_PENDING (retryable).
+          headers:
+            Retry-After: { $ref: '../shared/common.openapi.yaml#/components/headers/RetryAfter' }
+          content: { application/problem+json: { schema: { $ref: '../shared/common.openapi.yaml#/components/schemas/ProblemDetails' } } }
+
+  /api/v1/engagement/me/challenges:
+    get:
+      tags: [customer]
+      operationId: listMyChallenges
+      summary: Active and completed challenges with the customer's progress
+      security: [ { bearerAuth: [] } ]
+      parameters:
+        - $ref: '#/components/parameters/BusinessSelection'
+      responses:
+        '200':
+          description: The challenges.
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/MyChallenge' } }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '../shared/common.openapi.yaml#/components/responses/Unauthorized' }
+        '403': { $ref: '../shared/common.openapi.yaml#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/LinkPending' }
+
+  /api/v1/engagement/me/challenges/{challengeId}/join:
+    parameters:
+      - $ref: '#/components/parameters/ChallengeId'
+    post:
+      tags: [customer]
+      operationId: joinChallenge
+      summary: Join a JOIN_REQUIRED challenge (idempotent); also joins its JOIN_REQUIRED missions not yet joined
+      security: [ { bearerAuth: [] } ]
+      responses:
+        '201':
+          description: Joined.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MyChallenge' }
+        '200':
+          description: Already joined.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MyChallenge' }
+        '401': { $ref: '../shared/common.openapi.yaml#/components/responses/Unauthorized' }
+        '403': { $ref: '../shared/common.openapi.yaml#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: CHALLENGE_NOT_JOINABLE, MISSION_FULL, CUSTOMER_MEMBERSHIP_NOT_ACTIVE or CUSTOMER_LINK_PENDING.
+          content: { application/problem+json: { schema: { $ref: '../shared/common.openapi.yaml#/components/schemas/ProblemDetails' } } }
+
+  /api/v1/engagement/me/streak:
+    get:
+      tags: [customer]
+      operationId: getMyStreak
+      summary: The customer's visit streak at one café, with recent visit days and milestones
+      security: [ { bearerAuth: [] } ]
+      parameters:
+        - $ref: '#/components/parameters/BusinessSelection'
+      responses:
+        '200':
+          description: The streak (zeros before the first visit).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MyStreak' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '../shared/common.openapi.yaml#/components/responses/Unauthorized' }
+        '403': { $ref: '../shared/common.openapi.yaml#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/LinkPending' }
+
+  /api/v1/engagement/me/badges:
+    get:
+      tags: [customer]
+      operationId: listMyBadges
+      summary: The café's ACTIVE badges plus any the customer unlocked, each marked locked or unlocked with progress
+      security: [ { bearerAuth: [] } ]
+      parameters:
+        - $ref: '#/components/parameters/BusinessSelection'
+      responses:
+        '200':
+          description: The badge collection.
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/MyBadge' } }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '../shared/common.openapi.yaml#/components/responses/Unauthorized' }
+        '403': { $ref: '../shared/common.openapi.yaml#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/LinkPending' }
+
+  /api/v1/engagement/me/achievements:
+    get:
+      tags: [customer]
+      operationId: listMyAchievements
+      summary: The customer's achievement history (badges, completed missions and challenges, streak milestones), newest first
+      security: [ { bearerAuth: [] } ]
+      parameters:
+        - $ref: '#/components/parameters/BusinessSelection'
+        - $ref: '../shared/common.openapi.yaml#/components/parameters/Page'
+        - $ref: '../shared/common.openapi.yaml#/components/parameters/Size'
+      responses:
+        '200':
+          description: A page of achievements.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AchievementPage' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '../shared/common.openapi.yaml#/components/responses/Unauthorized' }
+        '403': { $ref: '../shared/common.openapi.yaml#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/LinkPending' }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Staff access token with an active business (`business_id`, `role`), or a customer access token.
+  headers:
+    ETag:
+      description: Opaque version tag for `If-Match`.
+      schema: { type: string }
+  parameters:
+    MissionId: { name: missionId, in: path, required: true, schema: { type: string, format: uuid } }
+    ChallengeId: { name: challengeId, in: path, required: true, schema: { type: string, format: uuid } }
+    BadgeId: { name: badgeId, in: path, required: true, schema: { type: string, format: uuid } }
+    BusinessSelection:
+      name: businessId
+      in: query
+      required: false
+      description: Customers only; the café (ADR-006 selection, re-checked by the server).
+      schema: { type: string, format: uuid }
+  responses:
+    ValidationError:
+      description: VALIDATION_ERROR (with fieldErrors) or BUSINESS_CONTEXT_REQUIRED.
+      content: { application/problem+json: { schema: { $ref: '../shared/common.openapi.yaml#/components/schemas/ProblemDetails' } } }
+    NotFound:
+      description: MISSION_NOT_FOUND, CHALLENGE_NOT_FOUND or BADGE_NOT_FOUND (also for another business's item).
+      content: { application/problem+json: { schema: { $ref: '../shared/common.openapi.yaml#/components/schemas/ProblemDetails' } } }
+    InvalidState:
+      description: ENGAGEMENT_INVALID_STATE (the transition or edit is not allowed in the current status).
+      content: { application/problem+json: { schema: { $ref: '../shared/common.openapi.yaml#/components/schemas/ProblemDetails' } } }
+    PreconditionFailed:
+      description: PRECONDITION_FAILED (stale `If-Match`).
+      content: { application/problem+json: { schema: { $ref: '../shared/common.openapi.yaml#/components/schemas/ProblemDetails' } } }
+    PreconditionRequired:
+      description: PRECONDITION_REQUIRED (`If-Match` missing).
+      content: { application/problem+json: { schema: { $ref: '../shared/common.openapi.yaml#/components/schemas/ProblemDetails' } } }
+    LinkPending:
+      description: 'CUSTOMER_LINK_PENDING (`retryable: true`, `Retry-After: 2`), ADR-006.'
+      headers:
+        Retry-After: { $ref: '../shared/common.openapi.yaml#/components/headers/RetryAfter' }
+      content: { application/problem+json: { schema: { $ref: '../shared/common.openapi.yaml#/components/schemas/ProblemDetails' } } }
+    DependencyUnavailable:
+      description: 'SERVICE_UNAVAILABLE (`retryable: true`): Loyalty could not be reached to check the program type.'
+      headers:
+        Retry-After: { $ref: '../shared/common.openapi.yaml#/components/headers/RetryAfter' }
+      content: { application/problem+json: { schema: { $ref: '../shared/common.openapi.yaml#/components/schemas/ProblemDetails' } } }
+  schemas:
+    Money:
+      type: string
+      pattern: '^\d{1,8}\.\d{2}$'
+      description: INR with exactly two decimals (ADR-010 §1).
+    Metric:
+      type: string
+      enum: [VISIT_COUNT, PURCHASE_COUNT, CONSECUTIVE_VISIT_DAYS, LOYALTY_EARNED]
+      description: |
+        VISIT_COUNT: distinct business-local days with a qualifying purchase. PURCHASE_COUNT: qualifying purchases.
+        CONSECUTIVE_VISIT_DAYS: the longest run of consecutive visit days. LOYALTY_EARNED: stamps or points earned by
+        purchases (EARN minus REVERSAL of those purchases). All count only activity inside the mission window and, for
+        JOIN_REQUIRED missions, from the join time.
+    MissionType:
+      type: string
+      enum: [VISIT_COUNT, PURCHASE_COUNT, CONSECUTIVE_VISIT_DAYS, LOYALTY_EARNED, COMBINATION]
+    MissionStatus:
+      type: string
+      enum: [DRAFT, ACTIVE, PAUSED, ENDED, ARCHIVED]
+    ChallengeStatus:
+      type: string
+      enum: [DRAFT, ACTIVE, ENDED, ARCHIVED]
+    BadgeStatus:
+      type: string
+      enum: [DRAFT, ACTIVE, INACTIVE]
+    Participation:
+      type: string
+      enum: [AUTO, JOIN_REQUIRED]
+      description: AUTO counts every member's activity from the mission start; JOIN_REQUIRED counts from the join time.
+    ParticipationStatus:
+      type: string
+      enum: [IN_PROGRESS, COMPLETED]
+    StreakStatus:
+      type: string
+      enum: [ACTIVE, BROKEN, NONE]
+    Goal:
+      type: object
+      additionalProperties: false
+      required: [metric, target]
+      properties:
+        metric: { $ref: '#/components/schemas/Metric' }
+        target: { type: integer, minimum: 1, maximum: 1000 }
+        withinDays:
+          type: ['integer', 'null']
+          minimum: 1
+          maximum: 90
+          description: 'PURCHASE_COUNT only: the target must be reached within this many consecutive business-local days (a rolling window).'
+    Outcome:
+      type: object
+      additionalProperties: false
+      required: [kind]
+      properties:
+        kind: { type: string, enum: [NONE, LOYALTY_BONUS] }
+        amount:
+          type: ['integer', 'null']
+          minimum: 1
+          maximum: 10000
+          description: Stamps or points of the café's program, credited by Loyalty as a BONUS ledger entry (G12). Required for LOYALTY_BONUS.
+    OutcomeStatus:
+      type: string
+      enum: [NONE, PENDING, GRANTED, FAILED]
+      description: FAILED means Loyalty rejected the bonus definitively (for example no loyalty account); it is audited and shown to the business.
+    MissionRequest:
+      type: object
+      additionalProperties: false
+      required: [name, type, goals, minimumPurchaseAmount, startsAt, participation, outcome]
+      description: |
+        `goals` has exactly one entry whose `metric` equals `type`, or 2–3 entries with different metrics for COMBINATION
+        (all must be reached). `endsAt > startsAt`. `withinDays` only with PURCHASE_COUNT.
+      properties:
+        name: { type: string, minLength: 2, maxLength: 80 }
+        description: { type: ['string', 'null'], maxLength: 500 }
+        category: { type: ['string', 'null'], maxLength: 40 }
+        type: { $ref: '#/components/schemas/MissionType' }
+        goals: { type: array, minItems: 1, maxItems: 3, items: { $ref: '#/components/schemas/Goal' } }
+        minimumPurchaseAmount: { $ref: '#/components/schemas/Money' }
+        startsAt: { type: string, format: date-time }
+        endsAt: { type: ['string', 'null'], format: date-time }
+        participation: { $ref: '#/components/schemas/Participation' }
+        maxParticipants: { type: ['integer', 'null'], minimum: 1, maximum: 1000000 }
+        outcome: { $ref: '#/components/schemas/Outcome' }
+    Mission:
+      type: object
+      required: [missionId, businessId, name, description, category, type, goals, minimumPurchaseAmount, startsAt, endsAt, participation, maxParticipants, outcome, status, everActivated, participants, completions, etag, createdAt, updatedAt]
+      properties:
+        missionId: { type: string, format: uuid }
+        businessId: { type: string, format: uuid }
+        name: { type: string }
+        description: { type: ['string', 'null'] }
+        category: { type: ['string', 'null'] }
+        type: { $ref: '#/components/schemas/MissionType' }
+        goals: { type: array, items: { $ref: '#/components/schemas/Goal' } }
+        minimumPurchaseAmount: { $ref: '#/components/schemas/Money' }
+        startsAt: { type: string, format: date-time }
+        endsAt: { type: ['string', 'null'], format: date-time }
+        participation: { $ref: '#/components/schemas/Participation' }
+        maxParticipants: { type: ['integer', 'null'] }
+        outcome: { $ref: '#/components/schemas/Outcome' }
+        status: { $ref: '#/components/schemas/MissionStatus' }
+        everActivated: { type: boolean }
+        participants: { type: integer, minimum: 0, description: 'Customers with a participation row (joined, or with progress on an AUTO mission).' }
+        completions: { type: integer, minimum: 0 }
+        etag: { type: string }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    MissionPage:
+      allOf:
+        - $ref: '../shared/common.openapi.yaml#/components/schemas/PageMetadata'
+        - type: object
+          required: [items]
+          properties:
+            items: { type: array, items: { $ref: '#/components/schemas/Mission' } }
+    GoalProgress:
+      type: object
+      required: [metric, target, current]
+      properties:
+        metric: { $ref: '#/components/schemas/Metric' }
+        target: { type: integer }
+        current: { type: integer, minimum: 0, description: Capped at target. }
+    Progress:
+      type: object
+      required: [goals, percent]
+      properties:
+        goals: { type: array, items: { $ref: '#/components/schemas/GoalProgress' } }
+        percent: { type: integer, minimum: 0, maximum: 100, description: 'Average of min(100, floor(100 × current ÷ target)) over the goals.' }
+    Participant:
+      type: object
+      required: [customerId, status, progress, joinedAt, completedAt, outcomeStatus, lastProgressAt]
+      properties:
+        customerId: { type: string, format: uuid }
+        status: { $ref: '#/components/schemas/ParticipationStatus' }
+        progress: { $ref: '#/components/schemas/Progress' }
+        joinedAt: { type: ['string', 'null'], format: date-time, description: Null for AUTO missions. }
+        completedAt: { type: ['string', 'null'], format: date-time }
+        outcomeStatus: { $ref: '#/components/schemas/OutcomeStatus' }
+        lastProgressAt: { type: ['string', 'null'], format: date-time }
+    ParticipantPage:
+      allOf:
+        - $ref: '../shared/common.openapi.yaml#/components/schemas/PageMetadata'
+        - type: object
+          required: [items]
+          properties:
+            items: { type: array, items: { $ref: '#/components/schemas/Participant' } }
+    MyMission:
+      type: object
+      required: [missionId, businessId, name, description, category, type, goals, minimumPurchaseAmount, startsAt, endsAt, participation, outcome, missionStatus, joined, joinable, status, progress, joinedAt, completedAt, outcomeStatus]
+      properties:
+        missionId: { type: string, format: uuid }
+        businessId: { type: string, format: uuid }
+        name: { type: string }
+        description: { type: ['string', 'null'] }
+        category: { type: ['string', 'null'] }
+        type: { $ref: '#/components/schemas/MissionType' }
+        goals: { type: array, items: { $ref: '#/components/schemas/Goal' } }
+        minimumPurchaseAmount: { $ref: '#/components/schemas/Money' }
+        startsAt: { type: string, format: date-time }
+        endsAt: { type: ['string', 'null'], format: date-time }
+        participation: { $ref: '#/components/schemas/Participation' }
+        outcome: { $ref: '#/components/schemas/Outcome' }
+        missionStatus: { $ref: '#/components/schemas/MissionStatus' }
+        joined: { type: boolean, description: Always true for AUTO missions. }
+        joinable: { type: boolean, description: 'JOIN_REQUIRED, not joined, ACTIVE, in window and not full.' }
+        status: { type: string, enum: [NOT_JOINED, IN_PROGRESS, COMPLETED] }
+        progress: { $ref: '#/components/schemas/Progress' }
+        joinedAt: { type: ['string', 'null'], format: date-time }
+        completedAt: { type: ['string', 'null'], format: date-time }
+        outcomeStatus: { $ref: '#/components/schemas/OutcomeStatus' }
+    ChallengeRequest:
+      type: object
+      additionalProperties: false
+      required: [name, missionIds, startsAt, participation, outcome]
+      properties:
+        name: { type: string, minLength: 2, maxLength: 80 }
+        description: { type: ['string', 'null'], maxLength: 500 }
+        missionIds: { type: array, minItems: 2, maxItems: 5, uniqueItems: true, items: { type: string, format: uuid } }
+        startsAt: { type: string, format: date-time }
+        endsAt: { type: ['string', 'null'], format: date-time }
+        participation: { $ref: '#/components/schemas/Participation' }
+        outcome: { $ref: '#/components/schemas/Outcome' }
+    Challenge:
+      type: object
+      required: [challengeId, businessId, name, description, missions, startsAt, endsAt, participation, outcome, status, participants, completions, etag, createdAt, updatedAt]
+      properties:
+        challengeId: { type: string, format: uuid }
+        businessId: { type: string, format: uuid }
+        name: { type: string }
+        description: { type: ['string', 'null'] }
+        missions:
+          type: array
+          items:
+            type: object
+            required: [missionId, name, status]
+            properties:
+              missionId: { type: string, format: uuid }
+              name: { type: string }
+              status: { $ref: '#/components/schemas/MissionStatus' }
+        startsAt: { type: string, format: date-time }
+        endsAt: { type: ['string', 'null'], format: date-time }
+        participation: { $ref: '#/components/schemas/Participation' }
+        outcome: { $ref: '#/components/schemas/Outcome' }
+        status: { $ref: '#/components/schemas/ChallengeStatus' }
+        participants: { type: integer, minimum: 0 }
+        completions: { type: integer, minimum: 0 }
+        etag: { type: string }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    ChallengePage:
+      allOf:
+        - $ref: '../shared/common.openapi.yaml#/components/schemas/PageMetadata'
+        - type: object
+          required: [items]
+          properties:
+            items: { type: array, items: { $ref: '#/components/schemas/Challenge' } }
+    MyChallenge:
+      type: object
+      required: [challengeId, businessId, name, description, startsAt, endsAt, participation, outcome, joined, joinable, status, missions, missionsCompleted, missionsTotal, completedAt, outcomeStatus]
+      properties:
+        challengeId: { type: string, format: uuid }
+        businessId: { type: string, format: uuid }
+        name: { type: string }
+        description: { type: ['string', 'null'] }
+        startsAt: { type: string, format: date-time }
+        endsAt: { type: ['string', 'null'], format: date-time }
+        participation: { $ref: '#/components/schemas/Participation' }
+        outcome: { $ref: '#/components/schemas/Outcome' }
+        joined: { type: boolean }
+        joinable: { type: boolean }
+        status: { type: string, enum: [NOT_JOINED, IN_PROGRESS, COMPLETED] }
+        missions: { type: array, items: { $ref: '#/components/schemas/MyMission' } }
+        missionsCompleted: { type: integer, minimum: 0, description: Missions of the challenge completed inside the challenge window. }
+        missionsTotal: { type: integer, minimum: 2 }
+        completedAt: { type: ['string', 'null'], format: date-time }
+        outcomeStatus: { $ref: '#/components/schemas/OutcomeStatus' }
+    BadgeIcon:
+      type: string
+      enum: [CUP, STAR, FLAME, COMPASS, CROWN, HEART, MEDAL, LEAF]
+      description: Built-in icon keys; no uploads (R1).
+    BadgeCondition:
+      type: object
+      additionalProperties: false
+      required: [metric, threshold]
+      properties:
+        metric: { type: string, enum: [VISIT_COUNT, PURCHASE_COUNT, LONGEST_STREAK, MISSIONS_COMPLETED, LOYALTY_EARNED] }
+        threshold: { type: integer, minimum: 1, maximum: 10000 }
+    BadgeRequest:
+      type: object
+      additionalProperties: false
+      required: [name, icon, condition]
+      properties:
+        name: { type: string, minLength: 2, maxLength: 60 }
+        description: { type: ['string', 'null'], maxLength: 300 }
+        category: { type: ['string', 'null'], maxLength: 40 }
+        icon: { $ref: '#/components/schemas/BadgeIcon' }
+        condition: { $ref: '#/components/schemas/BadgeCondition' }
+    Badge:
+      type: object
+      required: [badgeId, businessId, name, description, category, icon, condition, status, everActivated, unlocks, etag, createdAt, updatedAt]
+      properties:
+        badgeId: { type: string, format: uuid }
+        businessId: { type: string, format: uuid }
+        name: { type: string }
+        description: { type: ['string', 'null'] }
+        category: { type: ['string', 'null'] }
+        icon: { $ref: '#/components/schemas/BadgeIcon' }
+        condition: { $ref: '#/components/schemas/BadgeCondition' }
+        status: { $ref: '#/components/schemas/BadgeStatus' }
+        everActivated: { type: boolean }
+        unlocks: { type: integer, minimum: 0 }
+        etag: { type: string }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    MyBadge:
+      type: object
+      required: [badgeId, name, description, category, icon, condition, unlocked, unlockedAt, current]
+      properties:
+        badgeId: { type: string, format: uuid }
+        name: { type: string }
+        description: { type: ['string', 'null'] }
+        category: { type: ['string', 'null'] }
+        icon: { $ref: '#/components/schemas/BadgeIcon' }
+        condition: { $ref: '#/components/schemas/BadgeCondition' }
+        unlocked: { type: boolean }
+        unlockedAt: { type: ['string', 'null'], format: date-time }
+        current: { type: integer, minimum: 0, description: The customer's current value of the condition's metric (capped at the threshold). }
+    AchievementKind:
+      type: string
+      enum: [BADGE_UNLOCKED, MISSION_COMPLETED, CHALLENGE_COMPLETED, STREAK_MILESTONE]
+    Achievement:
+      type: object
+      required: [achievementId, kind, customerId, businessId, title, badgeId, missionId, challengeId, milestone, unlockedAt]
+      description: One immutable entry of the achievement history; never edited or deleted.
+      properties:
+        achievementId: { type: string, format: uuid }
+        kind: { $ref: '#/components/schemas/AchievementKind' }
+        customerId: { type: string, format: uuid }
+        businessId: { type: string, format: uuid }
+        title: { type: string, description: 'The badge, mission or challenge name, or "7-day streak".' }
+        badgeId: { type: ['string', 'null'], format: uuid }
+        missionId: { type: ['string', 'null'], format: uuid }
+        challengeId: { type: ['string', 'null'], format: uuid }
+        milestone: { type: ['integer', 'null'] }
+        unlockedAt: { type: string, format: date-time }
+    AchievementPage:
+      allOf:
+        - $ref: '../shared/common.openapi.yaml#/components/schemas/PageMetadata'
+        - type: object
+          required: [items]
+          properties:
+            items: { type: array, items: { $ref: '#/components/schemas/Achievement' } }
+    StreakSettings:
+      type: object
+      additionalProperties: false
+      required: [enabled, allowedGapDays, milestones, minimumPurchaseAmount]
+      properties:
+        enabled: { type: boolean }
+        allowedGapDays: { type: integer, minimum: 0, maximum: 3, description: '0: consecutive days only. 1: one missed day keeps the streak alive, and so on.' }
+        milestones: { type: array, maxItems: 6, uniqueItems: true, items: { type: integer, minimum: 2, maximum: 365 } }
+        minimumPurchaseAmount: { $ref: '#/components/schemas/Money' }
+    SettingsRequest:
+      type: object
+      additionalProperties: false
+      required: [timeZone, streak]
+      properties:
+        timeZone: { type: string, minLength: 3, maxLength: 64, description: An IANA time-zone name such as Asia/Kolkata (validated by the server). }
+        streak: { $ref: '#/components/schemas/StreakSettings' }
+    Settings:
+      type: object
+      required: [timeZone, streak, etag, updatedAt]
+      properties:
+        timeZone: { type: string }
+        streak: { $ref: '#/components/schemas/StreakSettings' }
+        etag: { type: string }
+        updatedAt: { type: ['string', 'null'], format: date-time }
+    Streak:
+      type: object
+      required: [customerId, current, longest, lastVisitDate, startedOn, status]
+      properties:
+        customerId: { type: string, format: uuid }
+        current: { type: integer, minimum: 0 }
+        longest: { type: integer, minimum: 0 }
+        lastVisitDate: { type: ['string', 'null'], format: date, description: Business-local calendar date. }
+        startedOn: { type: ['string', 'null'], format: date, description: First day of the current streak. }
+        status: { $ref: '#/components/schemas/StreakStatus' }
+    StreakPage:
+      allOf:
+        - $ref: '../shared/common.openapi.yaml#/components/schemas/PageMetadata'
+        - type: object
+          required: [items, activeStreaks]
+          properties:
+            items: { type: array, items: { $ref: '#/components/schemas/Streak' } }
+            activeStreaks: { type: integer, minimum: 0 }
+    MyStreak:
+      type: object
+      required: [enabled, current, longest, lastVisitDate, startedOn, status, today, nextMilestone, milestonesReached, recentVisitDays, allowedGapDays]
+      properties:
+        enabled: { type: boolean }
+        current: { type: integer, minimum: 0, description: '0 when BROKEN: a streak only counts while it is alive.' }
+        longest: { type: integer, minimum: 0 }
+        lastVisitDate: { type: ['string', 'null'], format: date }
+        startedOn: { type: ['string', 'null'], format: date }
+        status: { $ref: '#/components/schemas/StreakStatus' }
+        today: { type: string, format: date, description: 'Today in the business time zone, as the server evaluated it.' }
+        nextMilestone: { type: ['integer', 'null'] }
+        milestonesReached: { type: array, items: { type: integer } }
+        recentVisitDays: { type: array, maxItems: 31, items: { type: string, format: date }, description: Visit days in the last 31 days. }
+        allowedGapDays: { type: integer, minimum: 0 }
+    MyEngagement:
+      type: object
+      required: [businessId, activeMissions, streak, badgesUnlocked, badgesTotal, recentAchievements]
+      properties:
+        businessId: { type: string, format: uuid }
+        activeMissions: { type: array, items: { $ref: '#/components/schemas/MyMission' } }
+        streak: { $ref: '#/components/schemas/MyStreak' }
+        badgesUnlocked: { type: integer, minimum: 0 }
+        badgesTotal: { type: integer, minimum: 0 }
+        recentAchievements: { type: array, maxItems: 5, items: { $ref: '#/components/schemas/Achievement' } }
+    Summary:
+      type: object
+      required: [activeMissions, missionsCompleted, participatingCustomers, completionsLast30Days, activeStreaks, badgesUnlocked, badgesUnlockedLast30Days, challengesCompleted, cancelledAfterCompletion, recentActivity]
+      properties:
+        activeMissions: { type: integer, minimum: 0 }
+        missionsCompleted: { type: integer, minimum: 0, description: Mission completions (all time). }
+        participatingCustomers: { type: integer, minimum: 0, description: Distinct customers with any mission participation. }
+        completionsLast30Days: { type: integer, minimum: 0 }
+        activeStreaks: { type: integer, minimum: 0 }
+        badgesUnlocked: { type: integer, minimum: 0 }
+        badgesUnlockedLast30Days: { type: integer, minimum: 0 }
+        challengesCompleted: { type: integer, minimum: 0 }
+        cancelledAfterCompletion: { type: integer, minimum: 0, description: 'Completions whose source purchase was cancelled afterwards (E7; audited, not revoked).' }
+        recentActivity: { type: array, maxItems: 20, items: { $ref: '#/components/schemas/Achievement' } }

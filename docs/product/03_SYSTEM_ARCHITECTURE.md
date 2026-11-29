@@ -51,6 +51,7 @@ This is a logical view. Each service is its own Spring Boot application and proc
 | Purchase | B | Purchases, items, status, idempotency | `purchase_db` |
 | Loyalty | B | Programs, accounts, ledger, balances | `loyalty_db` |
 | Rewards | B | Reward catalogue, redemption records/codes | `rewards_db` |
+| Engagement **[New: ADR-015, Phase 6]** | B | Missions, challenges, visit streaks, badges, achievements, engagement settings (derived from Purchase and Loyalty events; bonuses only through Loyalty) | `engagement_db` |
 
 Later, if activated:
 - Campaign Service: campaigns, segments, offer eligibility and redemptions.

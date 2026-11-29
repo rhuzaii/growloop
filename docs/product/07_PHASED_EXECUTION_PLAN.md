@@ -155,7 +155,27 @@ Exit gate:
 - A verification proof from another staff member or business, or one that has expired, is rejected **[ADR-009]**.
 - `RewardUnlocked` is emitted once per crossed reward; reward notifications are visible to the customer **[ADR-007, ADR-013]**.
 
-## Phase 6 — End-to-end hardening and core MVP acceptance
+## Phase 6 — Customer engagement and gamification **[New: ADR-015]**
+
+Person B owns the Engagement Service and Customer Portal engagement; Person A owns the Business Portal engagement screens, the Gateway route and the infrastructure baseline. Missions, challenges, visit streaks, badges and achievements derived from Purchase and Loyalty events; bonuses as Loyalty `BONUS` entries (`contracts/engagement`).
+
+Exit gate: missions complete exactly once from trusted events; streaks follow the business time zone; badges unlock once; duplicate and out-of-order events change nothing twice; tenant isolation and security tests pass; both portals work against real services.
+
+## Phase 7 — Campaigns, notifications and analytics (post-core)
+
+Suggested assignment:
+- Person A: Campaign Service + Notification Service + Business Portal campaign UI.
+- Person B: Analytics Service/read model + Customer Portal offers/notifications UI.
+- Joint: event contracts and end-to-end tests.
+
+Build only basic predefined segments and one notification channel (OI-4). Notification consumes `RewardUnlocked`/`RewardRedeemed` for the external channel; decide whether the in-app feed moves from Rewards **[ADR-013]**. Campaign, Notification and Analytics join the erasure workflow **[ADR-012]**, as does Engagement **[ADR-015]**. Analytics must consume events or read APIs; it must not query other service databases.
+
+Exit gate:
+- Campaign can target a defined audience, preview recipients, activate, and track delivery/redemption.
+- Notification failures are logged/retried.
+- Basic metrics have documented formulas and date ranges.
+
+## Phase 8 — End-to-end hardening and core MVP acceptance **[Moved from Phase 6 by ADR-015]**
 
 Both people:
 - Run end-to-end workflow.
@@ -165,7 +185,7 @@ Both people:
 - Fix accessibility/responsive defects.
 - Verify empty/loading/error states.
 - Update API docs and runbooks.
-- **Customer erasure workflow** for Identity, Customer, Purchase, Loyalty, Rewards **[ADR-012]**.
+- **Customer erasure workflow** for Identity, Customer, Purchase, Loyalty, Rewards and Engagement **[ADR-012, ADR-015]**.
 - Basic business dashboard from the summary endpoints **[ADR-011 §8]**.
 
 Exit gate:
@@ -174,21 +194,7 @@ Exit gate:
 - No mock data in production paths.
 - Both portals work against real services through Gateway.
 
-## Phase 7 — Campaigns, notifications and analytics (post-core)
-
-Suggested assignment:
-- Person A: Campaign Service + Notification Service + Business Portal campaign UI.
-- Person B: Analytics Service/read model + Customer Portal offers/notifications UI.
-- Joint: event contracts and end-to-end tests.
-
-Build only basic predefined segments and one notification channel (OI-4). Notification consumes `RewardUnlocked`/`RewardRedeemed` for the external channel; decide whether the in-app feed moves from Rewards **[ADR-013]**. Campaign, Notification and Analytics join the erasure workflow **[ADR-012]**. Analytics must consume events or read APIs; it must not query other service databases.
-
-Exit gate:
-- Campaign can target a defined audience, preview recipients, activate, and track delivery/redemption.
-- Notification failures are logged/retried.
-- Basic metrics have documented formulas and date ranges.
-
-## Phase 8 — Production readiness
+## Phase 9 — Production readiness
 
 Joint:
 - Docker images and deployment manifests.

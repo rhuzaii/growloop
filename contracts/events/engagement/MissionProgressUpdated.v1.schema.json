@@ -1,0 +1,103 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contracts.growloop.example/events/engagement/MissionProgressUpdated.v1.schema.json",
+  "title": "MissionProgressUpdated v1 payload",
+  "description": "A participation's progress changed (up, or down after a cancellation before completion). Recomputed from stored facts, so a duplicate event never produces it. aggregateType MissionParticipation. Topic growloop.engagement.events.v1, key = customerId, producer engagement-service (transactional outbox, same transaction as the state change), envelope businessId = payload.businessId. No MVP consumer (ADR-015 G14). IDs, integers, dates and timestamps only: no personal data.",
+  "type": "object",
+  "required": [
+    "participationId",
+    "missionId",
+    "customerId",
+    "businessId",
+    "goals",
+    "percent",
+    "sourceType",
+    "sourceId",
+    "updatedAt"
+  ],
+  "properties": {
+    "participationId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "missionId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "customerId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Also the Kafka key."
+    },
+    "businessId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "goals": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 3,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "metric",
+          "target",
+          "current"
+        ],
+        "properties": {
+          "metric": {
+            "type": "string",
+            "enum": [
+              "VISIT_COUNT",
+              "PURCHASE_COUNT",
+              "CONSECUTIVE_VISIT_DAYS",
+              "LOYALTY_EARNED"
+            ]
+          },
+          "target": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "current": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Capped at target."
+          }
+        }
+      }
+    },
+    "percent": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 100
+    },
+    "sourceType": {
+      "type": "string",
+      "enum": [
+        "PURCHASE",
+        "PURCHASE_CANCELLATION",
+        "LOYALTY_LEDGER",
+        "JOIN",
+        "RESUME",
+        "SETTINGS",
+        "RECONCILIATION"
+      ],
+      "description": "What caused the change (E4)."
+    },
+    "sourceId": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "uuid",
+      "description": "purchaseId, ledgerEntryId or null (settings, reconciliation)."
+    },
+    "updatedAt": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "Z$"
+    }
+  },
+  "additionalProperties": true
+}

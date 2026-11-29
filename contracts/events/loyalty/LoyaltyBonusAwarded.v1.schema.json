@@ -1,0 +1,91 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contracts.growloop.example/events/loyalty/LoyaltyBonusAwarded.v1.schema.json",
+  "title": "LoyaltyBonusAwarded v1 payload",
+  "description": "A BONUS ledger entry was posted because Engagement granted a mission or challenge outcome (ADR-015 G12, amends ADR-010 entry types). sourceType ENGAGEMENT, sourceId = bonusId = the Engagement completionId; at most one per bonusId. Topic growloop.loyalty.events.v1, key = customerId, producer loyalty-service (transactional outbox, same transaction as the ledger entry), aggregateType LoyaltyAccount, aggregateId = accountId. Consumers (Rewards, Customer summary) apply it like any other balance change, so a bonus can unlock rewards through Rewards' own rules. IDs and integers only.",
+  "type": "object",
+  "required": [
+    "ledgerEntryId",
+    "accountId",
+    "customerId",
+    "businessId",
+    "programId",
+    "programVersionId",
+    "loyaltyType",
+    "entryType",
+    "delta",
+    "balanceAfter",
+    "accountSequence",
+    "sourceType",
+    "sourceId",
+    "postedAt"
+  ],
+  "properties": {
+    "ledgerEntryId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "accountId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "customerId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Identity sub of the customer; also the Kafka key."
+    },
+    "businessId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "programId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "programVersionId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "The program version in force when the bonus was posted (recorded for traceability)."
+    },
+    "loyaltyType": {
+      "type": "string",
+      "enum": [
+        "STAMPS",
+        "POINTS"
+      ]
+    },
+    "entryType": {
+      "type": "string",
+      "const": "BONUS"
+    },
+    "delta": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 10000
+    },
+    "balanceAfter": {
+      "type": "integer",
+      "description": "Posted balance after this entry; may be negative after a reversal (ADR-010 \u00a75)."
+    },
+    "accountSequence": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Increases by exactly 1 per ledger entry on the account; consumers apply in order and treat gaps as transient (ADR-007)."
+    },
+    "sourceType": {
+      "type": "string",
+      "const": "ENGAGEMENT"
+    },
+    "sourceId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "bonusId: the Engagement completionId (mission or challenge)."
+    },
+    "postedAt": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "Z$"
+    }
+  },
+  "additionalProperties": true
+}
