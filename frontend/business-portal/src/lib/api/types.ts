@@ -3,6 +3,7 @@ import type { components as customer } from './generated/customer';
 import type { components as identity } from './generated/identity';
 import type { components as loyalty } from './generated/loyalty';
 import type { components as purchase } from './generated/purchase';
+import type { components as rewards } from './generated/rewards';
 
 /** Types generated from contracts/ (never written by hand). */
 export type TokenResponse = identity['schemas']['TokenResponse'];
@@ -39,3 +40,17 @@ export type LoyaltyAccountPage = loyalty['schemas']['AccountPage'];
 export type CustomerLoyaltyAccount = loyalty['schemas']['CustomerAccount'];
 export type LoyaltySummary = loyalty['schemas']['LoyaltySummary'];
 export type EntryType = loyalty['schemas']['EntryType'];
+
+// Phase 5: rewards and redemption (contracts/rewards).
+export type Reward = rewards['schemas']['Reward'];
+export type RewardPage = rewards['schemas']['RewardPage'];
+export type RewardRequest = rewards['schemas']['RewardRequest'];
+export type RewardVersion = rewards['schemas']['RewardVersion'];
+export type RewardStatus = rewards['schemas']['RewardStatus'];
+export type RewardType = rewards['schemas']['RewardType'];
+export type RewardSummary = rewards['schemas']['RewardSummary'];
+export type RedemptionStatus = rewards['schemas']['RedemptionStatus'];
+export type BusinessRedemption = rewards['schemas']['BusinessRedemption'];
+export type BusinessRedemptionPage = rewards['schemas']['BusinessRedemptionPage'];
+export type VerifyResponse = rewards['schemas']['VerifyResponse'];
+export type RedeemResponse = rewards['schemas']['RedeemResponse'];

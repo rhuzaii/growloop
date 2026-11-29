@@ -5,12 +5,14 @@ Café-focused customer loyalty and engagement platform (B2B2C). Its parts:
 - a mobile-first, QR-accessible **Customer Portal**;
 - seven independently deployable **Spring Boot microservices**, each owning its own database.
 
-> **Status: Phase 4 (loyalty engine).**
+> **Status: Phase 5 (rewards and redemption).**
 > - **Phase 2:** onboarding and sign-in.
 > - **Phase 3:** purchases.
 > - **Phase 4:** stamp and points programs with immutable versions, an append-only loyalty ledger fed by purchase events,
 >   exact reversals on cancellation, and the loyalty screens in both portals.
-> - **Phase 5:** rewards and redemption.
+> - **Phase 5:** reward catalogue with versions, per-reward unlocks from loyalty events, a customer wallet, one-time
+>   redemption codes verified by staff in two steps, loyalty holds and debits with a recovery worker, and in-app reward
+>   notifications.
 > Product truth: [`docs/product/00_ORIGINAL_GROWLOOP_PRD.md`](docs/product/00_ORIGINAL_GROWLOOP_PRD.md).
 > Approved architecture: [`docs/decisions/`](docs/decisions/README.md) (ADR-001…014) and the frozen v1 contracts in
 > [`docs/product/04_API_CONTRACTS.md`](docs/product/04_API_CONTRACTS.md) / [`05_EVENT_CONTRACTS.md`](docs/product/05_EVENT_CONTRACTS.md).
@@ -78,6 +80,16 @@ make dev-portals    # Business Portal http://localhost:5173 · Customer Portal h
    **Development OTP:** no SMS is sent; the code is the `GROWLOOP_DEV_OTP` value in your `.env`.
 
 End-to-end tests against this running stack: `set -a; source .env; set +a; make e2e`.
+
+## Try the Phase 5 journeys locally
+
+Run `make env` (adds the Phase 5 keys to `.env`), restart Identity and then the other services, also run `make run-rewards`, and
+follow [`docs/testing/PHASE_5_MANUAL_TESTING_GUIDE.md`](docs/testing/PHASE_5_MANUAL_TESTING_GUIDE.md).
+- **Business Portal:** owners and managers manage rewards under **Rewards** (catalogue, versions, redemption history); every
+  team member redeems customer codes under **Redeem**.
+- **Customer Portal:** **Rewards** shows what you can get, your unlocked rewards and your history; redeeming shows a
+  one-time code with a QR and a 15-minute countdown. **Alerts** lists reward notifications.
+- **Events:** `make rewards-events`, `make rewards-dead-letters`.
 
 ## Try the Phase 4 journeys locally
 

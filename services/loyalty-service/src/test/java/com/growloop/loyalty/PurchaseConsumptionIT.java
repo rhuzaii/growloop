@@ -184,12 +184,13 @@ class PurchaseConsumptionIT extends LoyaltyIntegrationTest {
         activeProgram(cafe, stampProgram("0.00", 5));
         UUID customer = customerOf(cafe);
         UUID purchaseId = purchase(cafe, customer, "100.00");
-        // Two independent guards: REVOKE for the service role and a trigger (the test container user is a superuser,
-        // which bypasses privileges, so here the trigger answers).
+        // Two independent guards: REVOKE for the service role (checked first; the tests run as a non-superuser role like
+        // production) and the append-only trigger behind it.
         assertThatThrownBy(() -> jdbc.update("update loyalty_ledger set delta = 5 where source_id = ?", purchaseId))
-                .hasMessageMatching("(?s).*(append-only|permission denied).*");
+                .rootCause().hasMessageContaining("permission denied for table loyalty_ledger");
         assertThatThrownBy(() -> jdbc.update("delete from loyalty_ledger where source_id = ?", purchaseId))
-                .hasMessageMatching("(?s).*(append-only|permission denied).*");
+                .rootCause().hasMessageContaining("permission denied for table loyalty_ledger");
+        assertThatThrownBy(() -> jdbc.update("truncate loyalty_ledger")).rootCause().hasMessageContaining("permission denied");
         assertThat(count("select count(*) from loyalty_ledger where source_id = ? and delta = 1", purchaseId)).isEqualTo(1);
     }
 

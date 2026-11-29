@@ -18,7 +18,7 @@ KAFKA_BOOTSTRAP_SERVERS ?= localhost:9092
         build build-backend build-frontend build-service test test-unit test-integration test-frontend \
         contracts-validate lint e2e ci \
         run-gateway run-identity run-business run-customer run-purchase run-loyalty run-rewards purchase-events \
-        loyalty-events loyalty-dead-letters \
+        loyalty-events loyalty-dead-letters rewards-events rewards-dead-letters \
         dev-business-portal dev-customer-portal dev-portals clean
 
 help: ## List commands
@@ -102,7 +102,7 @@ run-gateway: ## Run api-gateway on :8080
 	$(call run_service,api-gateway,REDIS_HOST=localhost REDIS_PORT=$(REDIS_PORT) REDIS_PASSWORD='$(REDIS_PASSWORD)' JWT_ISSUER='$(JWT_ISSUER)' CORS_ALLOWED_ORIGINS='$(CORS_ALLOWED_ORIGINS)')
 
 run-identity: ## Run identity-service on :8081
-	$(call run_service,identity-service,DATABASE_URL=jdbc:postgresql://localhost:$(POSTGRES_PORT)/identity_db DATABASE_USERNAME=identity_svc DATABASE_PASSWORD='$(IDENTITY_DB_PASSWORD)' REDIS_HOST=localhost REDIS_PORT=$(REDIS_PORT) REDIS_PASSWORD='$(REDIS_PASSWORD)' JWT_ISSUER='$(JWT_ISSUER)' JWT_PRIVATE_KEY_PATH='$(JWT_PRIVATE_KEY_PATH)' IDENTITY_HMAC_KEY='$(IDENTITY_HMAC_KEY)' OTP_SENDER='$(OTP_SENDER)' GROWLOOP_DEV_OTP='$(GROWLOOP_DEV_OTP)' CORS_ALLOWED_ORIGINS='$(CORS_ALLOWED_ORIGINS)' BUSINESS_SERVICE_CLIENT_SECRET_SHA256='$(BUSINESS_SERVICE_CLIENT_SECRET_SHA256)' CUSTOMER_SERVICE_CLIENT_SECRET_SHA256='$(CUSTOMER_SERVICE_CLIENT_SECRET_SHA256)')
+	$(call run_service,identity-service,DATABASE_URL=jdbc:postgresql://localhost:$(POSTGRES_PORT)/identity_db DATABASE_USERNAME=identity_svc DATABASE_PASSWORD='$(IDENTITY_DB_PASSWORD)' REDIS_HOST=localhost REDIS_PORT=$(REDIS_PORT) REDIS_PASSWORD='$(REDIS_PASSWORD)' JWT_ISSUER='$(JWT_ISSUER)' JWT_PRIVATE_KEY_PATH='$(JWT_PRIVATE_KEY_PATH)' IDENTITY_HMAC_KEY='$(IDENTITY_HMAC_KEY)' OTP_SENDER='$(OTP_SENDER)' GROWLOOP_DEV_OTP='$(GROWLOOP_DEV_OTP)' CORS_ALLOWED_ORIGINS='$(CORS_ALLOWED_ORIGINS)' BUSINESS_SERVICE_CLIENT_SECRET_SHA256='$(BUSINESS_SERVICE_CLIENT_SECRET_SHA256)' CUSTOMER_SERVICE_CLIENT_SECRET_SHA256='$(CUSTOMER_SERVICE_CLIENT_SECRET_SHA256)' REWARDS_SERVICE_CLIENT_SECRET_SHA256='$(REWARDS_SERVICE_CLIENT_SECRET_SHA256)')
 
 run-business: ## Run business-service on :8082
 	$(call run_service,business-service,DATABASE_URL=jdbc:postgresql://localhost:$(POSTGRES_PORT)/business_db DATABASE_USERNAME=business_svc DATABASE_PASSWORD='$(BUSINESS_DB_PASSWORD)' JWT_ISSUER='$(JWT_ISSUER)' SERVICE_CLIENT_SECRET='$(BUSINESS_SERVICE_CLIENT_SECRET)' REGISTRATION_TICKET_ENCRYPTION_KEY='$(REGISTRATION_TICKET_ENCRYPTION_KEY)' CUSTOMER_PORTAL_BASE_URL='$(CUSTOMER_PORTAL_BASE_URL)')
@@ -117,7 +117,7 @@ run-loyalty: ## Run loyalty-service on :8085
 	$(call run_service,loyalty-service,DATABASE_URL=jdbc:postgresql://localhost:$(POSTGRES_PORT)/loyalty_db DATABASE_USERNAME=loyalty_svc DATABASE_PASSWORD='$(LOYALTY_DB_PASSWORD)' KAFKA_BOOTSTRAP_SERVERS=$(KAFKA_BOOTSTRAP_SERVERS) JWT_ISSUER='$(JWT_ISSUER)')
 
 run-rewards: ## Run rewards-service on :8086
-	$(call run_service,rewards-service,DATABASE_URL=jdbc:postgresql://localhost:$(POSTGRES_PORT)/rewards_db DATABASE_USERNAME=rewards_svc DATABASE_PASSWORD='$(REWARDS_DB_PASSWORD)' KAFKA_BOOTSTRAP_SERVERS=$(KAFKA_BOOTSTRAP_SERVERS))
+	$(call run_service,rewards-service,DATABASE_URL=jdbc:postgresql://localhost:$(POSTGRES_PORT)/rewards_db DATABASE_USERNAME=rewards_svc DATABASE_PASSWORD='$(REWARDS_DB_PASSWORD)' KAFKA_BOOTSTRAP_SERVERS=$(KAFKA_BOOTSTRAP_SERVERS) JWT_ISSUER='$(JWT_ISSUER)' SERVICE_CLIENT_SECRET='$(REWARDS_SERVICE_CLIENT_SECRET)' LOYALTY_INTERNAL_URI='$(LOYALTY_INTERNAL_URI)' REDEMPTION_CODE_PEPPER='$(REDEMPTION_CODE_PEPPER)')
 
 # ---------- local development helpers ----------
 purchase-events: ## Print every event on growloop.purchase.events.v1 (key = customerId), then exit (read-only)
@@ -131,6 +131,15 @@ loyalty-events: ## Print every event on growloop.loyalty.events.v1 (key = custom
 loyalty-dead-letters: ## Print purchase events Loyalty could not process (growloop.purchase.events.v1.dlt), then exit (read-only)
 	@$(COMPOSE) exec -T kafka /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server localhost:9092 \
 	  --topic growloop.purchase.events.v1.dlt --from-beginning --formatter-property print.key=true --formatter-property print.headers=true \
+	  --timeout-ms 10000 2>/dev/null || true
+
+rewards-events: ## Print every event on growloop.reward.events.v1 (key = customerId), then exit (read-only)
+	@$(COMPOSE) exec -T kafka /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server localhost:9092 \
+	  --topic growloop.reward.events.v1 --from-beginning --formatter-property print.key=true --timeout-ms 10000 2>/dev/null || true
+
+rewards-dead-letters: ## Print loyalty events Rewards could not process (growloop.loyalty.events.v1.dlt), then exit (read-only)
+	@$(COMPOSE) exec -T kafka /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server localhost:9092 \
+	  --topic growloop.loyalty.events.v1.dlt --from-beginning --formatter-property print.key=true --formatter-property print.headers=true \
 	  --timeout-ms 10000 2>/dev/null || true
 
 # ---------- frontend ----------

@@ -24,6 +24,16 @@ public class LoyaltyMetrics {
                 .tag("topic", topic).register(registry).increment();
     }
 
+    public void hold(String action, String outcome) {
+        Counter.builder("growloop.loyalty.holds").description("Redemption hold calls by action and outcome")
+                .tag("action", action).tag("outcome", outcome).register(registry).increment();
+    }
+
+    public void staleHolds(int count) {
+        Counter.builder("growloop.loyalty.holds.stale").description("Holds HELD for more than 24 hours (alert only)")
+                .register(registry).increment(count);
+    }
+
     public void reconciliationMismatches(int count) {
         Counter.builder("growloop.loyalty.reconciliation.mismatches").description("Accounts whose balance differs from the ledger")
                 .register(registry).increment(count);

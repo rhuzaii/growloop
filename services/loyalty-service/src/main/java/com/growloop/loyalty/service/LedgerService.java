@@ -32,7 +32,7 @@ public class LedgerService {
             id, account_id, customer_id, program_id, program_version_id, loyalty_type, entry_type, delta, balance_after, account_sequence,
             source_type, source_id, reason, actor_id, created_at""";
     private static final Map<String, String> EVENT_TYPES = Map.of("EARN", "LoyaltyAwarded", "REVERSAL", "LoyaltyReversed",
-            "ADJUSTMENT", "LoyaltyAdjusted");
+            "ADJUSTMENT", "LoyaltyAdjusted", "REDEEM", "LoyaltyRedeemed");
 
     private final JdbcTemplate jdbc;
     private final OutboxWriter outbox;

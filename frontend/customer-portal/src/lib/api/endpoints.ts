@@ -1,4 +1,8 @@
-import { request } from './http';
+import { request, requestWithMeta } from './http';
+import type {
+  CustomerRewardPage, CustomerReward, IssuedRedemption, NotificationPage, PendingRedemption, Redemption, RedemptionPage, RedemptionStatus,
+  UnlockPage, UnlockStatus,
+} from './types';
 import type {
   CustomerProfile, CustomerPurchasePage, MyLedgerPage, MyLoyalty, PublicProgram, CustomerRegistration, OtpRequestResponse, Preferences, PublicBusiness, RegisterCustomerRequest, TokenResponse,
 } from './types';
@@ -25,6 +29,27 @@ export const api = {
   myLoyaltyHistory: (businessId: string, page = 0, size = 20) =>
     request<MyLedgerPage>(`/api/v1/loyalty/me/transactions?businessId=${encodeURIComponent(businessId)}&page=${page}&size=${size}`),
   activeProgram: (businessId: string) => request<PublicProgram>(`/api/v1/loyalty/programs/active?businessId=${encodeURIComponent(businessId)}`),
+
+  // Phase 5 — rewards (contracts/rewards). Eligibility shown here is a hint; the server decides every request.
+  rewards: (businessId: string) => request<CustomerRewardPage>(`/api/v1/rewards?businessId=${encodeURIComponent(businessId)}&size=100`),
+  reward: (rewardId: string) => request<CustomerReward>(`/api/v1/rewards/${encodeURIComponent(rewardId)}`),
+  myUnlocks: (businessId: string, status?: UnlockStatus) =>
+    request<UnlockPage>(`/api/v1/rewards/me/unlocks?businessId=${encodeURIComponent(businessId)}${status ? `&status=${status}` : ''}&size=50`),
+  myRedemptions: (businessId: string, status?: RedemptionStatus) =>
+    request<RedemptionPage>(`/api/v1/rewards/me/redemptions?businessId=${encodeURIComponent(businessId)}${status ? `&status=${status}` : ''}&size=50`),
+  myRedemption: (redemptionId: string) => request<Redemption>(`/api/v1/rewards/me/redemptions/${encodeURIComponent(redemptionId)}`),
+  /** 201 with the one-time code, or 202 RESERVING while Loyalty confirms the hold (ADR-008). */
+  requestRedemption: (idempotencyKey: string, rewardId: string) =>
+    requestWithMeta<IssuedRedemption | PendingRedemption>(`/api/v1/rewards/${encodeURIComponent(rewardId)}/redemptions`, {
+      method: 'POST', headers: { 'Idempotency-Key': idempotencyKey } }),
+  newCode: (redemptionId: string) =>
+    request<IssuedRedemption>(`/api/v1/rewards/me/redemptions/${encodeURIComponent(redemptionId)}/code`, { method: 'POST' }),
+  cancelRedemption: (redemptionId: string) =>
+    request<Redemption>(`/api/v1/rewards/me/redemptions/${encodeURIComponent(redemptionId)}/cancel`, { method: 'POST' }),
+  notifications: (unreadOnly = false) => request<NotificationPage>(`/api/v1/rewards/me/notifications?unreadOnly=${unreadOnly}&size=50`),
+  readNotification: (notificationId: string) =>
+    request<undefined>(`/api/v1/rewards/me/notifications/${encodeURIComponent(notificationId)}/read`, { method: 'POST' }),
+  readAllNotifications: () => request<undefined>('/api/v1/rewards/me/notifications/read-all', { method: 'POST' }),
 };
 
 /** Version of the customer terms shown in this portal (must match Customer Service's CUSTOMER_TERMS_VERSION). */

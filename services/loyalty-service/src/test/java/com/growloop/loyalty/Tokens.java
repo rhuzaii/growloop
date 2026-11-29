@@ -53,6 +53,19 @@ final class Tokens {
         return sign(KEY, b.build());
     }
 
+    /** A service token (client credentials) for {@code audience} with the given space-separated scopes. */
+    static String service(String clientId, String audience, String scopes) {
+        Instant now = Instant.now();
+        return sign(KEY, new JWTClaimsSet.Builder().issuer(ISSUER).audience(List.of(audience)).subject(clientId)
+                .issueTime(Date.from(now)).notBeforeTime(Date.from(now)).expirationTime(Date.from(now.plusSeconds(300)))
+                .jwtID(UUID.randomUUID().toString()).claim("principal_type", "SERVICE").claim("authorities", List.of("ROLE_SERVICE"))
+                .claim("scope", scopes).build());
+    }
+
+    static String rewardsService() {
+        return service("rewards-service", "loyalty-service", "loyalty.holds loyalty.programs.read");
+    }
+
     static String signedByUnknownKey(UUID userId, UUID businessId) {
         return sign(OTHER_KEY, base(userId, "STAFF", "ROLE_OWNER").claim("business_id", businessId.toString()).build());
     }

@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "gen:api": "openapi-typescript ../../contracts/shared/common.openapi.yaml -o src/lib/api/generated/shared.d.ts && openapi-typescript ../../contracts/identity/openapi.yaml -o src/lib/api/generated/identity.d.ts && openapi-typescript ../../contracts/business/openapi.yaml -o src/lib/api/generated/business.d.ts && openapi-typescript ../../contracts/customer/openapi.yaml -o src/lib/api/generated/customer.d.ts && openapi-typescript ../../contracts/purchase/openapi.yaml -o src/lib/api/generated/purchase.d.ts && openapi-typescript ../../contracts/loyalty/openapi.yaml -o src/lib/api/generated/loyalty.d.ts",
+    "gen:api": "openapi-typescript ../../contracts/shared/common.openapi.yaml -o src/lib/api/generated/shared.d.ts && openapi-typescript ../../contracts/identity/openapi.yaml -o src/lib/api/generated/identity.d.ts && openapi-typescript ../../contracts/business/openapi.yaml -o src/lib/api/generated/business.d.ts && openapi-typescript ../../contracts/customer/openapi.yaml -o src/lib/api/generated/customer.d.ts && openapi-typescript ../../contracts/purchase/openapi.yaml -o src/lib/api/generated/purchase.d.ts && openapi-typescript ../../contracts/loyalty/openapi.yaml -o src/lib/api/generated/loyalty.d.ts && openapi-typescript ../../contracts/rewards/openapi.yaml -o src/lib/api/generated/rewards.d.ts",
     "dev": "pnpm gen:api && vite --port 5174 --strictPort",
     "build": "pnpm gen:api && tsc -b && vite build",
     "preview": "vite preview --port 5174 --strictPort",
@@ -15,6 +15,7 @@
   },
   "dependencies": {
     "@tanstack/react-query": "5.108.4",
+    "qrcode-generator": "2.0.4",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "react-router": "8.5.3"

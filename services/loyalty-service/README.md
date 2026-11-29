@@ -34,7 +34,19 @@ Contracts: `contracts/loyalty/openapi.yaml`, `contracts/loyalty/README.md` (even
   - metrics at `/actuator/metrics` on this port only (`growloop.loyalty.events`, `growloop.loyalty.dead_letters`, `growloop.loyalty.reconciliation.mismatches`, Kafka lag);
   - an hourly and startup **reconciliation** that reports mismatches and never repairs them; corrections are ADJUSTMENT entries;
   - `make loyalty-events`, `make loyalty-dead-letters`.
-- **Not here:** redemption holds and `LoyaltyRedeemed` (Phase 5, L2). `heldBalance` is 0 until then.
+
+## Phase 5 addition (redemption holds, ADR-008)
+- **Internal API for rewards-service** (`/internal/v1/loyalty/holds…`, never routed by the Gateway): create, get, consume and release a hold. `holdId` is the Rewards redemptionId; every call is idempotent on it.
+  - A hold needs `availableBalance = balance − held_total ≥ amount`. The account row is locked, so concurrent holds cannot over-commit.
+  - **Consume** posts exactly one `REDEEM` ledger entry (`−amount`, unique per hold) and publishes `LoyaltyRedeemed` v1 through the outbox, in one transaction.
+  - **Release** restores the available balance. Releasing an unknown holdId leaves a tombstone, so a late create can never succeed.
+  - Loyalty never releases or expires holds itself.
+- **Program-type read:** `GET /internal/v1/loyalty/programs/activated?businessId=` (R10).
+- **Security:** a second filter chain accepts only service tokens with `aud = loyalty-service` and the scopes `loyalty.holds` / `loyalty.programs.read` (client `rewards-service`).
+- **Reconciliation** also checks `held_total = Σ open holds` and ledger entries without a program version, and alerts on holds HELD for more than 24 hours (`growloop.loyalty.holds.stale`). Metrics: `growloop.loyalty.holds` (action, outcome).
+- **Migrations:** `V3__redemption_holds.sql` (holds table, one REDEEM per hold, transition trigger). `V4__ledger_references_without_row_locks.sql` drops two foreign keys whose checks need a row lock on the append-only ledger.
+  - **Why V4:** that lock needs the UPDATE privilege V2 revokes, so for the real non-superuser role consuming a hold and deleting a draft program failed with "permission denied".
+  - **Tests:** they now run as a non-superuser role like production.
 
 ## Phase 1 status
 Foundation only:
@@ -67,6 +79,7 @@ Phase 4 replaced the deny-all API with the loyalty endpoints above.
 | `JWT_ISSUER` | Expected token issuer, **required** (Phase 4) |
 | `IDENTITY_JWKS_URI` | Identity public keys (default `http://localhost:8081/.well-known/jwks.json`) |
 | `LOYALTY_RECONCILIATION_CRON` | Ledger/balance check schedule (default hourly, `0 0 * * * *`) |
+| (Identity) `REWARDS_SERVICE_CLIENT_SECRET_SHA256` | Phase 5: enables the `rewards-service` client that calls the hold API |
 
 ## Run and test
 ```bash

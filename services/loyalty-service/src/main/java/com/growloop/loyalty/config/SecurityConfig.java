@@ -5,6 +5,7 @@ import com.growloop.platform.security.GrowLoopJwtValidators;
 import com.growloop.platform.security.ProblemDetailsSecurityHandler;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
@@ -24,7 +25,33 @@ public class SecurityConfig {
     private static final String[] MANAGERS = {"ROLE_OWNER", "ROLE_MANAGER"};
     private static final String[] BUSINESS_USERS = {"ROLE_OWNER", "ROLE_MANAGER", "ROLE_STAFF"};
 
+    public static final String SERVICE_ID = "loyalty-service";
+
+    /** {@code /internal/**}: service tokens only (aud loyalty-service, principal_type SERVICE) with scope checks (ADR-005 §8). */
     @Bean
+    @Order(1)
+    SecurityFilterChain internalChain(HttpSecurity http, LoyaltyProperties properties) throws Exception {
+        ProblemDetailsSecurityHandler problems = new ProblemDetailsSecurityHandler();
+        NimbusJwtDecoder decoder = NimbusJwtDecoder.withJwkSetUri(properties.jwksUri()).jwsAlgorithm(SignatureAlgorithm.RS256).build();
+        decoder.setJwtValidator(GrowLoopJwtValidators.serviceTokens(properties.issuer(), SERVICE_ID));
+        http.securityMatcher("/internal/**")
+                .authorizeHttpRequests(auth -> auth
+                        .requestMatchers("/internal/v1/loyalty/holds", "/internal/v1/loyalty/holds/**").hasAuthority("SCOPE_loyalty.holds")
+                        .requestMatchers(HttpMethod.GET, "/internal/v1/loyalty/programs/activated").hasAuthority("SCOPE_loyalty.programs.read")
+                        .anyRequest().denyAll())
+                .oauth2ResourceServer(rs -> rs
+                        .jwt(jwt -> jwt.decoder(decoder).jwtAuthenticationConverter(new GrowLoopJwtAuthenticationConverter()))
+                        .authenticationEntryPoint(problems).accessDeniedHandler(problems))
+                .csrf(AbstractHttpConfigurer::disable)
+                .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .httpBasic(AbstractHttpConfigurer::disable)
+                .formLogin(AbstractHttpConfigurer::disable)
+                .exceptionHandling(ex -> ex.authenticationEntryPoint(problems).accessDeniedHandler(problems));
+        return http.build();
+    }
+
+    @Bean
+    @Order(2)
     SecurityFilterChain securityFilterChain(HttpSecurity http, JwtDecoder decoder) throws Exception {
         ProblemDetailsSecurityHandler problems = new ProblemDetailsSecurityHandler();
         http.authorizeHttpRequests(auth -> auth

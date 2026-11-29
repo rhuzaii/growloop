@@ -116,6 +116,24 @@ class CustomerOtpAndInternalIT extends IdentityIntegrationTest {
     }
 
     @Test
+    void rewardsServiceGetsOnlyLoyaltyScopesForTheLoyaltyAudience() throws Exception {
+        MvcResult ok = mvc.perform(post("/internal/v1/oauth/token").header(HttpHeaders.AUTHORIZATION, basic("rewards-service", REWARDS_SECRET))
+                        .contentType(MediaType.APPLICATION_FORM_URLENCODED).param("grant_type", "client_credentials")
+                        .param("audience", "loyalty-service").param("scope", "loyalty.holds loyalty.programs.read"))
+                .andExpect(status().isOk()).andReturn();
+        assertThat(body(ok).get("scope").asString()).isEqualTo("loyalty.holds loyalty.programs.read");
+        // No Identity scopes, and its Loyalty scopes are not valid for another audience.
+        mvc.perform(post("/internal/v1/oauth/token").header(HttpHeaders.AUTHORIZATION, basic("rewards-service", REWARDS_SECRET))
+                        .contentType(MediaType.APPLICATION_FORM_URLENCODED).param("grant_type", "client_credentials")
+                        .param("audience", "identity-service").param("scope", "identity.grants"))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_SCOPE"));
+        mvc.perform(post("/internal/v1/oauth/token").header(HttpHeaders.AUTHORIZATION, basic("business-service", BUSINESS_SECRET))
+                        .contentType(MediaType.APPLICATION_FORM_URLENCODED).param("grant_type", "client_credentials")
+                        .param("audience", "loyalty-service").param("scope", "loyalty.holds"))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_SCOPE"));
+    }
+
+    @Test
     void jwksPublishesOnlyThePublicKey() throws Exception {
         mvc.perform(get("/.well-known/jwks.json"))
                 .andExpect(status().isOk())

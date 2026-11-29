@@ -495,7 +495,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/VerifyResponse' }
               examples:
-                default: { value: { redemptionId: 9c0d1e2f-3a4b-4c5d-8e6f-7a8b9c0d1e2f, customerId: 0b9a7f43-2c1d-4e8a-b6f5-7d3e2a1c9b08, reward: { rewardId: 3a4b5c6d-7e8f-4a9b-8c0d-1e2f3a4b5c6d, rewardVersionId: 4b5c6d7e-8f9a-4b0c-9d1e-2f3a4b5c6d7e, name: Free Cappuccino, rewardType: FREE_ITEM, discountPercent: null, discountAmount: null, loyaltyType: STAMPS, requiredBalance: 5, redemptionInstructions: Show the code at the counter before paying. }, expiresAt: '2026-11-29T10:25:00Z', verificationToken: 'q8ZkP3mR7tW1xY5bN2cD9fG4hJ6kL0sAq8ZkP3mR7tW', verificationExpiresAt: '2026-11-29T10:16:30Z' } }
+                default: { value: { redemptionId: 9c0d1e2f-3a4b-4c5d-8e6f-7a8b9c0d1e2f, customerId: 0b9a7f43-2c1d-4e8a-b6f5-7d3e2a1c9b08, reward: { rewardId: 3a4b5c6d-7e8f-4a9b-8c0d-1e2f3a4b5c6d, rewardVersionId: 4b5c6d7e-8f9a-4b0c-9d1e-2f3a4b5c6d7e, name: Free Cappuccino, rewardType: FREE_ITEM, discountPercent: null, discountAmount: null, loyaltyType: STAMPS, requiredBalance: 5, redemptionInstructions: Show the code at the counter before paying. }, expiresAt: '2026-11-29T10:25:00Z', verificationToken: 'example-verification-token-not-a-secret-0000', verificationExpiresAt: '2026-11-29T10:16:30Z' } }
         '400': { $ref: '#/components/responses/ValidationError' }
         '401': { $ref: '../shared/common.openapi.yaml#/components/responses/Unauthorized' }
         '403': { $ref: '../shared/common.openapi.yaml#/components/responses/Forbidden' }

@@ -6,3 +6,6 @@
 41081925b9029188ea5455c5336d76e6e2bd8ad7:GrowLoop_Claude_Delivery_Kit/SHARED/01_PRODUCT_SCOPE_AND_DECISIONS.md:generic-api-key:82
 # The first version of this file (commit a9b97f2, already pushed) quoted that prose on line 2.
 a9b97f2be9e06177649e6e86d2ab4916bdbd1225:.gitleaksignore:generic-api-key:2
+# 2026-11-29: the illustrative verificationToken example in the Phase 5 contracts commit (an invented value, not a secret).
+# Later versions use an obviously fake low-entropy example instead.
+c529dd0a9954367afc7ec86f96161403b81a1410:contracts/rewards/openapi.yaml:generic-api-key:498

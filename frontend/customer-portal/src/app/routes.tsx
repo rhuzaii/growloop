@@ -7,6 +7,10 @@ import { LoyaltyPage } from '../features/home/LoyaltyPage';
 import { ProfilePage } from '../features/home/ProfilePage';
 import { PurchasesPage } from '../features/home/PurchasesPage';
 import { JoinPage } from '../features/join/JoinPage';
+import { NotificationsPage } from '../features/rewards/NotificationsPage';
+import { RedemptionPage } from '../features/rewards/RedemptionPage';
+import { RewardDetailPage } from '../features/rewards/RewardDetailPage';
+import { RewardsPage } from '../features/rewards/RewardsPage';
 import { AppShell } from './AppShell';
 import { NotFound } from './pages';
 
@@ -23,6 +27,10 @@ export const routes: RouteObject[] = [
         children: [
           { index: true, element: <HomePage /> },
           { path: 'loyalty', element: <LoyaltyPage /> },
+          { path: 'rewards', element: <RewardsPage /> },
+          { path: 'rewards/:rewardId', element: <RewardDetailPage /> },
+          { path: 'redemptions/:redemptionId', element: <RedemptionPage /> },
+          { path: 'notifications', element: <NotificationsPage /> },
           { path: 'purchases', element: <PurchasesPage /> },
           { path: 'profile', element: <ProfilePage /> },
         ],

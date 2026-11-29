@@ -67,6 +67,10 @@ growloop:
       customer-service:
         secret-sha256: ${CUSTOMER_SERVICE_CLIENT_SECRET_SHA256:}
         scopes: [identity.customer-contact]
+      # Phase 5 (R8): Rewards → Loyalty redemption holds and program-type read (ADR-008).
+      rewards-service:
+        secret-sha256: ${REWARDS_SERVICE_CLIENT_SECRET_SHA256:}
+        scopes: [loyalty.holds, loyalty.programs.read]
 
 management:
   endpoints:

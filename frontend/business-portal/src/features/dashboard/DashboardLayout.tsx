@@ -58,7 +58,9 @@ export function DashboardLayout() {
           <NavLink to="/app" end className={link}>Overview</NavLink>
           <NavLink to="/app/purchases" className={link}>Purchases</NavLink>
           <NavLink to="/app/customers" className={link}>Customers</NavLink>
+          <NavLink to="/app/redeem" className={link}>Redeem</NavLink>
           {canManage && <NavLink to="/app/loyalty" className={link}>Loyalty</NavLink>}
+          {canManage && <NavLink to="/app/rewards" className={link}>Rewards</NavLink>}
           {canManage && <NavLink to="/app/staff" className={link}>Staff</NavLink>}
           {canManage && <NavLink to="/app/settings" className={link}>Settings</NavLink>}
         </nav>

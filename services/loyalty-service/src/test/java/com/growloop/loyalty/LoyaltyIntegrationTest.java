@@ -6,6 +6,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 
 import com.growloop.loyalty.service.PurchaseEventConsumer;
 import java.nio.charset.StandardCharsets;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.Statement;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -58,7 +61,7 @@ abstract class LoyaltyIntegrationTest {
     static final String STAMP_RULE = "{\"kind\":\"ONE_STAMP_PER_ELIGIBLE_PURCHASE\",\"minimumPurchaseAmount\":\"%s\",\"currency\":\"INR\"}";
     static final String POINTS_RULE = "{\"kind\":\"POINTS_PER_AMOUNT_SPENT\",\"amountStep\":\"%s\",\"pointsPerStep\":%d,\"minimumPurchaseAmount\":\"%s\",\"currency\":\"INR\"}";
 
-    @ServiceConnection
+    /** Not a ServiceConnection: the service connects as a NON-superuser role, as in production (see below). */
     static final PostgreSQLContainer postgres = new PostgreSQLContainer(
             System.getProperty("growloop.postgres.image", "postgres:18.7-alpine")).withDatabaseName("loyalty_db");
 
@@ -68,6 +71,15 @@ abstract class LoyaltyIntegrationTest {
     static {
         postgres.start();
         kafka.start();
+        // Like infra/docker/postgres/init: a login role without superuser rights that owns its database. Superusers bypass
+        // privilege checks, so only this makes the append-only ledger (REVOKE UPDATE, DELETE) testable.
+        try (Connection c = DriverManager.getConnection(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
+                Statement st = c.createStatement()) {
+            st.execute("create role loyalty_svc login password 'loyalty-test-pw' nosuperuser nocreatedb nocreaterole noreplication");
+            st.execute("create database loyalty_app owner loyalty_svc encoding 'UTF8' template template0");
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
         // Topics owned by other services; created here for the tests.
         try (AdminClient admin = AdminClient.create(Map.of("bootstrap.servers", kafka.getBootstrapServers()))) {
             admin.createTopics(List.of(new NewTopic(CUSTOMER_TOPIC, 1, (short) 1), new NewTopic(CUSTOMER_TOPIC + ".dlt", 1, (short) 1),
@@ -79,6 +91,9 @@ abstract class LoyaltyIntegrationTest {
 
     @DynamicPropertySource
     static void identity(DynamicPropertyRegistry registry) {
+        registry.add("spring.datasource.url", () -> postgres.getJdbcUrl().replace("/loyalty_db", "/loyalty_app"));
+        registry.add("spring.datasource.username", () -> "loyalty_svc");
+        registry.add("spring.datasource.password", () -> "loyalty-test-pw");
         registry.add("growloop.loyalty.issuer", () -> Tokens.ISSUER);
         registry.add("growloop.loyalty.jwks-uri", Tokens::jwksUri);
     }

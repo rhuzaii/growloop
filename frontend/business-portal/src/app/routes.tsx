@@ -17,6 +17,11 @@ import { LoyaltyAccountsPage } from '../features/loyalty/LoyaltyAccountsPage';
 import { LoyaltyActivityPage } from '../features/loyalty/LoyaltyActivityPage';
 import { LoyaltyPage } from '../features/loyalty/LoyaltyPage';
 import { ProgramFormPage } from '../features/loyalty/ProgramFormPage';
+import { RedemptionDetailPage } from '../features/rewards/RedemptionDetailPage';
+import { RedemptionsPage } from '../features/rewards/RedemptionsPage';
+import { RewardFormPage } from '../features/rewards/RewardFormPage';
+import { RewardsPage } from '../features/rewards/RewardsPage';
+import { VerifyRedemptionPage } from '../features/rewards/VerifyRedemptionPage';
 import { AppShell } from './AppShell';
 import { NotFound } from './pages';
 
@@ -47,6 +52,12 @@ export const routes: RouteObject[] = [
       { path: 'loyalty/programs/:programId/edit', element: <ProgramFormPage /> },
       { path: 'loyalty/activity', element: <LoyaltyActivityPage /> },
       { path: 'loyalty/accounts', element: <LoyaltyAccountsPage /> },
+      { path: 'rewards', element: <RewardsPage /> },
+      { path: 'rewards/new', element: <RewardFormPage /> },
+      { path: 'rewards/:rewardId/edit', element: <RewardFormPage /> },
+      { path: 'rewards/redemptions', element: <RedemptionsPage /> },
+      { path: 'rewards/redemptions/:redemptionId', element: <RedemptionDetailPage /> },
+      { path: 'redeem', element: <VerifyRedemptionPage /> },
       { path: 'staff', element: <StaffPage /> },
       { path: 'settings', element: <SettingsPage /> },
     ],

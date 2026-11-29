@@ -1,5 +1,9 @@
 import { request, requestWithMeta } from './http';
 import type {
+  BusinessRedemption, BusinessRedemptionPage, RedeemResponse, RedemptionStatus, Reward, RewardPage, RewardRequest, RewardStatus, RewardVersion,
+  VerifyResponse,
+} from './types';
+import type {
   ActivationCode, BusinessCustomer, CustomerLoyaltyAccount, EntryType, LedgerEntry, LedgerPage, LoyaltyAccountPage, LoyaltyProgram,
   LoyaltyProgramDetail, LoyaltySummary, PreviewResponse, ProgramRequest, BusinessCustomerPage, BusinessProfile, CancelPurchaseRequest, CreatePurchaseRequest, JoinLink,
   OwnerRegistrationResponse, Purchase, PurchasePage, PurchaseStatus, RegistrationStatus, StaffMember, StaffPage, TokenResponse,
@@ -95,4 +99,24 @@ export const api = {
     request<LedgerPage>(`/api/v1/loyalty/ledger${query(params)}`),
   adjustLoyalty: (idempotencyKey: string, body: { customerId: string; delta: number; reason: string }) =>
     request<LedgerEntry>('/api/v1/loyalty/adjustments', { method: 'POST', body, headers: { 'Idempotency-Key': idempotencyKey } }),
+
+  // Phase 5 — rewards and redemption (contracts/rewards). Eligibility and limits are decided only by the server.
+  rewards: (params: { status?: RewardStatus | undefined; q?: string | undefined; page?: number; size?: number }) =>
+    request<RewardPage>(`/api/v1/rewards${query(params)}`),
+  reward: (rewardId: string) => request<Reward>(`/api/v1/rewards/${encodeURIComponent(rewardId)}`),
+  createReward: (body: RewardRequest) => request<Reward>('/api/v1/rewards', { method: 'POST', body }),
+  updateReward: (rewardId: string, etag: string, body: RewardRequest) =>
+    request<Reward>(`/api/v1/rewards/${encodeURIComponent(rewardId)}`, { method: 'PUT', body, headers: { 'If-Match': etag } }),
+  rewardAction: (rewardId: string, action: 'activate' | 'deactivate' | 'archive') =>
+    request<Reward>(`/api/v1/rewards/${encodeURIComponent(rewardId)}/${action}`, { method: 'POST' }),
+  rewardVersions: (rewardId: string) => request<RewardVersion[]>(`/api/v1/rewards/${encodeURIComponent(rewardId)}/versions`),
+  redemptions: (params: { status?: RedemptionStatus | undefined; rewardId?: string | undefined; customerId?: string | undefined;
+    from?: string | undefined; to?: string | undefined; page?: number; size?: number }) =>
+    request<BusinessRedemptionPage>(`/api/v1/rewards/redemptions${query(params)}`),
+  redemption: (redemptionId: string) => request<BusinessRedemption>(`/api/v1/rewards/redemptions/${encodeURIComponent(redemptionId)}`),
+  verifyCode: (code: string) => request<VerifyResponse>('/api/v1/rewards/redemptions/verify', { method: 'POST', body: { code } }),
+  /** 200 REDEEMED, or 202 REDEEMING while the loyalty debit is still being completed (ADR-008). */
+  redeem: (idempotencyKey: string, redemptionId: string, verificationToken: string) =>
+    requestWithMeta<RedeemResponse>(`/api/v1/rewards/redemptions/${encodeURIComponent(redemptionId)}/redeem`, {
+      method: 'POST', body: { verificationToken }, headers: { 'Idempotency-Key': idempotencyKey } }),
 };
