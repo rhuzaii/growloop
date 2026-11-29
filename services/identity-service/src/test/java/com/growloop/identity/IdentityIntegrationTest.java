@@ -37,6 +37,7 @@ public abstract class IdentityIntegrationTest {
     static final String BUSINESS_SECRET = "business-secret-for-tests-only-0001";
     static final String CUSTOMER_SECRET = "customer-secret-for-tests-only-0002";
     static final String REWARDS_SECRET = "rewards-secret-for-tests-only-0003";
+    static final String ENGAGEMENT_SECRET = "engagement-secret-for-tests-only-0004";
     static final String ORIGIN = "http://localhost:5173";
     static final String PASSWORD = "correct-horse-battery-staple";
 
@@ -117,5 +118,6 @@ public abstract class IdentityIntegrationTest {
         registry.add("growloop.identity.service-clients.business-service.secret-sha256", () -> Secrets.sha256Hex(BUSINESS_SECRET));
         registry.add("growloop.identity.service-clients.customer-service.secret-sha256", () -> Secrets.sha256Hex(CUSTOMER_SECRET));
         registry.add("growloop.identity.service-clients.rewards-service.secret-sha256", () -> Secrets.sha256Hex(REWARDS_SECRET));
+        registry.add("growloop.identity.service-clients.engagement-service.secret-sha256", () -> Secrets.sha256Hex(ENGAGEMENT_SECRET));
     }
 }

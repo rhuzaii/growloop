@@ -134,6 +134,19 @@ class CustomerOtpAndInternalIT extends IdentityIntegrationTest {
     }
 
     @Test
+    void engagementServiceGetsBonusScopesButNotHolds() throws Exception {
+        MvcResult ok = mvc.perform(post("/internal/v1/oauth/token").header(HttpHeaders.AUTHORIZATION, basic("engagement-service", ENGAGEMENT_SECRET))
+                        .contentType(MediaType.APPLICATION_FORM_URLENCODED).param("grant_type", "client_credentials")
+                        .param("audience", "loyalty-service").param("scope", "loyalty.bonuses loyalty.programs.read"))
+                .andExpect(status().isOk()).andReturn();
+        assertThat(body(ok).get("scope").asString()).isEqualTo("loyalty.bonuses loyalty.programs.read");
+        mvc.perform(post("/internal/v1/oauth/token").header(HttpHeaders.AUTHORIZATION, basic("engagement-service", ENGAGEMENT_SECRET))
+                        .contentType(MediaType.APPLICATION_FORM_URLENCODED).param("grant_type", "client_credentials")
+                        .param("audience", "loyalty-service").param("scope", "loyalty.holds"))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_SCOPE"));
+    }
+
+    @Test
     void jwksPublishesOnlyThePublicKey() throws Exception {
         mvc.perform(get("/.well-known/jwks.json"))
                 .andExpect(status().isOk())

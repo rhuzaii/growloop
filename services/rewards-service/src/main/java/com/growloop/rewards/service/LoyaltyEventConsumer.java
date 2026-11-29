@@ -38,9 +38,9 @@ import tools.jackson.databind.JsonNode;
 public class LoyaltyEventConsumer {
 
     public static final String TOPIC = "growloop.loyalty.events.v1";
-    static final Set<String> TYPES = Set.of("LoyaltyAwarded", "LoyaltyReversed", "LoyaltyAdjusted", "LoyaltyRedeemed");
+    static final Set<String> TYPES = Set.of("LoyaltyAwarded", "LoyaltyReversed", "LoyaltyAdjusted", "LoyaltyRedeemed", "LoyaltyBonusAwarded");
     private static final Map<String, String> ENTRY_TYPES = Map.of("LoyaltyAwarded", "EARN", "LoyaltyReversed", "REVERSAL", "LoyaltyAdjusted",
-            "ADJUSTMENT", "LoyaltyRedeemed", "REDEEM");
+            "ADJUSTMENT", "LoyaltyRedeemed", "REDEEM", "LoyaltyBonusAwarded", "BONUS");
     private static final Logger log = LoggerFactory.getLogger(LoyaltyEventConsumer.class);
 
     private final EnvelopeParser parser;

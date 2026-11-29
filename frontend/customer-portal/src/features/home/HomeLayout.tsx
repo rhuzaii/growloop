@@ -25,10 +25,11 @@ export function HomeLayout() {
   return (
     <>
       <Outlet />
-      <nav aria-label="Main" className="mt-8 flex justify-around border-t border-gray-200 pt-3">
+      <nav aria-label="Main" className="mt-8 flex flex-wrap justify-around border-t border-gray-200 pt-3">
         <NavLink to="/home" end className={link}>Home</NavLink>
         <NavLink to="/home/loyalty" className={link}>Loyalty</NavLink>
         <NavLink to="/home/rewards" className={link}>Rewards</NavLink>
+        <NavLink to="/home/progress" className={link}>Progress</NavLink>
         <NavLink to="/home/notifications" className={link} aria-label={unreadCount > 0 ? `Notifications, ${unreadCount} unread` : 'Notifications'}>
           Alerts{unreadCount > 0 && <span className="ml-1 rounded-full bg-brand-600 px-1.5 text-xs text-white">{unreadCount}</span>}
         </NavLink>

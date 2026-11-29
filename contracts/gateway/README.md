@@ -27,6 +27,7 @@ The Gateway handles edge concerns only. **Gateway validation never replaces back
 | 16 | `/api/v1/loyalty/**` | loyalty (`LOYALTY_URI`) | **bearer** | sub, 300/min |
 | 17 | `POST /api/v1/rewards/redemptions/verify` | rewards (`REWARDS_URI`) | **bearer** | sub, 30/min |
 | 18 | `/api/v1/rewards/**` | rewards | **bearer** | sub, 300/min |
+| 19 | `/api/v1/engagement/**` | engagement (`ENGAGEMENT_URI`, Phase 6, ADR-015) | **bearer** | sub, 300/min |
 | 19 | anything else | **none: `404 NOT_FOUND`** | n/a | n/a |
 
 Routes 13 and 15–18 exist from Phase 2. Their backends deny all requests until their phases.

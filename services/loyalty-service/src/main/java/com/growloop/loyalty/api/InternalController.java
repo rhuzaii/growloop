@@ -1,6 +1,7 @@
 package com.growloop.loyalty.api;
 
 import com.growloop.loyalty.domain.LoyaltyType;
+import com.growloop.loyalty.service.BonusService;
 import com.growloop.loyalty.service.HoldService;
 import com.growloop.loyalty.service.HoldService.CreateHold;
 import com.growloop.loyalty.service.HoldService.HoldResult;
@@ -11,6 +12,7 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 import java.time.Instant;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
@@ -32,10 +34,12 @@ class InternalController {
 
     private final HoldService holds;
     private final ProgramService programs;
+    private final BonusService bonuses;
 
-    InternalController(HoldService holds, ProgramService programs) {
+    InternalController(HoldService holds, ProgramService programs, BonusService bonuses) {
         this.holds = holds;
         this.programs = programs;
+        this.bonuses = bonuses;
     }
 
     record CreateHoldRequest(@NotNull UUID holdId, @NotNull UUID customerId, @NotNull UUID businessId, @NotNull LoyaltyType loyaltyType,
@@ -47,6 +51,17 @@ class InternalController {
     }
 
     record HoldStatusView(UUID holdId, String status, @Nullable Hold hold) {
+    }
+
+    record BonusRequest(@NotNull UUID bonusId, @NotNull UUID customerId, @NotNull UUID businessId, @NotNull LoyaltyType loyaltyType,
+            @NotNull @Min(1) @Max(10000) Long amount, @NotNull @Size(min = 5, max = 200) String reason) {
+    }
+
+    record Bonus(UUID bonusId, UUID ledgerEntryId, UUID accountId, UUID customerId, UUID businessId, String loyaltyType, long amount,
+            long balanceAfter, Instant createdAt) {
+    }
+
+    record BonusStatusView(UUID bonusId, String status, @Nullable Bonus bonus) {
     }
 
     record ActivatedProgramView(UUID businessId, UUID programId, String loyaltyType, String status, int rewardThreshold) {
@@ -72,6 +87,24 @@ class InternalController {
     @PostMapping("/internal/v1/loyalty/holds/{holdId}/release")
     HoldStatusView release(@PathVariable UUID holdId) {
         return view(holds.release(holdId));
+    }
+
+    @PostMapping("/internal/v1/loyalty/bonuses")
+    ResponseEntity<Bonus> postBonus(@Valid @RequestBody BonusRequest r) {
+        BonusService.Bonus b = bonuses.post(new BonusService.BonusRequest(r.bonusId(), r.customerId(), r.businessId(), r.loyaltyType(), r.amount(),
+                r.reason().trim()));
+        return ResponseEntity.status(b.created() ? HttpStatus.CREATED : HttpStatus.OK).body(bonus(b));
+    }
+
+    @GetMapping("/internal/v1/loyalty/bonuses/{bonusId}")
+    BonusStatusView getBonus(@PathVariable UUID bonusId) {
+        return bonuses.find(bonusId).map(b -> new BonusStatusView(bonusId, "POSTED", bonus(b))).orElseGet(() -> new BonusStatusView(bonusId, "NONE", null));
+    }
+
+    private static Bonus bonus(BonusService.Bonus b) {
+        var e = b.entry();
+        return new Bonus(e.sourceId(), e.entryId(), e.accountId(), e.customerId(), b.businessId(), e.loyaltyType(), e.delta(), e.balanceAfter(),
+                e.createdAt());
     }
 
     @GetMapping("/internal/v1/loyalty/programs/activated")

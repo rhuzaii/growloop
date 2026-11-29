@@ -15,7 +15,7 @@ set -a; source .env; set +a
 COMPOSE=(docker compose --env-file .env -f infra/docker/docker-compose.yml)
 NETWORK=growloop_default
 PG_IMAGE=postgres:18.7-alpine
-SERVICES=(identity business customer purchase loyalty rewards)
+SERVICES=(identity business customer purchase loyalty rewards engagement)
 failures=0
 pass() { printf '  \033[32mPASS\033[0m %s\n' "$1"; }
 fail() { printf '  \033[31mFAIL\033[0m %s\n' "$1"; failures=$((failures + 1)); }

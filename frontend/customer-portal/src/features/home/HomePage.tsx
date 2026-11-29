@@ -4,9 +4,10 @@ import { Alert, Card, Spinner } from '../../components/ui';
 import { api } from '../../lib/api/endpoints';
 import { errorMessage, isApiError } from '../../lib/api/problem';
 import { knownCafes } from '../../lib/cafes';
+import { EngagementSummary } from '../engagement/EngagementSummary';
 import { LoyaltyCard } from './LoyaltyCard';
 
-/** Customer home: each café with its loyalty card (Phase 4) and purchases (Phase 3). Rewards arrive in Phase 5. */
+/** Customer home: each café with its loyalty card (Phase 4) and purchases (Phase 3). Engagement summary from Phase 6. */
 export function HomePage() {
   const profile = useQuery({ queryKey: ['me'], queryFn: api.me, retry: false });
   if (profile.isPending) return <Spinner />;
@@ -27,6 +28,7 @@ export function HomePage() {
                 <p className="font-medium">{names.get(m.businessId) ?? 'Café'}</p>
                 <p className="text-xs text-muted">Member since {new Date(m.joinedAt).toLocaleDateString()}</p>
                 <div className="mt-3"><LoyaltyCard businessId={m.businessId} /></div>
+                {m.membershipStatus === 'ACTIVE' && <EngagementSummary businessId={m.businessId} />}
                 <Link className="mt-2 inline-block text-sm text-brand-700 underline" to={`/home/purchases?cafe=${m.businessId}`}>Your purchases</Link>
               </li>
             ))}

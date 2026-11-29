@@ -107,6 +107,11 @@ spring:
               uri: ${REWARDS_URI:http://localhost:8086}
               predicates: [ "Path=/api/v1/rewards,/api/v1/rewards/**" ]
               filters: [ "RateLimit=sub,300,60" ]
+            # 19 Engagement (Phase 6, ADR-015)
+            - id: engagement
+              uri: ${ENGAGEMENT_URI:http://localhost:8087}
+              predicates: [ "Path=/api/v1/engagement,/api/v1/engagement/**" ]
+              filters: [ "RateLimit=sub,300,60" ]
 
 management:
   endpoints:

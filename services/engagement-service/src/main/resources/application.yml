@@ -1,0 +1,94 @@
+# engagement-service (Person B). All credentials come from the environment; passwords have no defaults.
+server:
+  port: ${SERVER_PORT:8087}
+  shutdown: graceful
+
+spring:
+  autoconfigure:
+    # No in-memory default user: authentication is JWT-based (Phase 2, ADR-004/005).
+    exclude: org.springframework.boot.security.autoconfigure.UserDetailsServiceAutoConfiguration
+  application:
+    name: engagement-service
+  datasource:
+    url: ${DATABASE_URL:jdbc:postgresql://localhost:5432/engagement_db}
+    username: ${DATABASE_USERNAME:engagement_svc}
+    password: ${DATABASE_PASSWORD}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate.jdbc.time_zone: UTC
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+  jackson:
+    deserialization:
+      # Requests never carry a businessId, status or balance: unknown fields are rejected, not ignored.
+      fail-on-unknown-properties: true
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    consumer:
+      group-id: engagement-service-v1
+      auto-offset-reset: earliest
+      enable-auto-commit: false
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+    producer:
+      acks: all
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      properties:
+        enable.idempotence: true
+
+growloop:
+  engagement:
+    issuer: ${JWT_ISSUER:}
+    jwks-uri: ${IDENTITY_JWKS_URI:http://localhost:8081/.well-known/jwks.json}
+    # ADR-015 G12: Loyalty internal bonus API and program-type read, called with a service token (aud loyalty-service).
+    loyalty-uri: ${LOYALTY_INTERNAL_URI:http://localhost:8085}
+    identity-token-uri: ${IDENTITY_TOKEN_URI:http://localhost:8081/internal/v1/oauth/token}
+    service-client-id: ${SERVICE_CLIENT_ID:engagement-service}
+    service-client-secret: ${SERVICE_CLIENT_SECRET:}
+    # E6 end job, E11 outcome worker, §6 reconciliation.
+    end-grace: 24h
+    jobs-delay: ${ENGAGEMENT_JOBS_DELAY:5s}
+    reconciliation-cron: ${ENGAGEMENT_RECONCILIATION_CRON:0 15 * * * *}
+
+# Generated API docs are off unless explicitly enabled; the source of truth is contracts/<service>/openapi.yaml.
+springdoc:
+  api-docs:
+    enabled: ${SPRINGDOC_ENABLED:false}
+  swagger-ui:
+    enabled: ${SPRINGDOC_ENABLED:false}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        # metrics: event, mission, streak, badge, outcome and reconciliation meters (service port only; never routed by the Gateway).
+        include: health,info,metrics
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-components: always
+      show-details: never
+      group:
+        readiness:
+          include: readinessState,db
+
+logging:
+  pattern:
+    correlation: "[%X{correlationId:-}] "
+
+---
+# Structured JSON logs (ECS) for deployed environments: SPRING_PROFILES_ACTIVE=json
+spring:
+  config:
+    activate:
+      on-profile: json
+logging:
+  structured:
+    format:
+      console: ecs

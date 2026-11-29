@@ -66,6 +66,10 @@ final class Tokens {
         return service("rewards-service", "loyalty-service", "loyalty.holds loyalty.programs.read");
     }
 
+    static String engagementService() {
+        return service("engagement-service", "loyalty-service", "loyalty.bonuses loyalty.programs.read");
+    }
+
     static String signedByUnknownKey(UUID userId, UUID businessId) {
         return sign(OTHER_KEY, base(userId, "STAFF", "ROLE_OWNER").claim("business_id", businessId.toString()).build());
     }

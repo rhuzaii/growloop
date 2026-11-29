@@ -32,6 +32,7 @@
     <module>services/purchase-service</module>
     <module>services/loyalty-service</module>
     <module>services/rewards-service</module>
+    <module>services/engagement-service</module>
   </modules>
 
   <properties>

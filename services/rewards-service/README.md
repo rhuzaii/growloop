@@ -8,6 +8,9 @@ Reward catalogue and eligibility, RewardUnlocked per reward, redemption state ma
 Binding decisions: ADR-007, ADR-008, ADR-009, ADR-013. Contracts: `docs/product/04_API_CONTRACTS.md`, `05_EVENT_CONTRACTS.md`.
 Contracts: `contracts/rewards/openapi.yaml`, `contracts/rewards/README.md` (eligibility, redemption protocol, recovery, decisions R1–R16), `contracts/events/reward/`.
 
+## Phase 6 note
+`LoyaltyBonusAwarded` (entry type BONUS, source ENGAGEMENT) is applied to the balance projection like any other ledger event, so a mission bonus can unlock a reward.
+
 ## Phase 5 status (rewards and redemption)
 - **Catalogue:** rewards with descriptive types (free item, free add-on, percent or fixed discount: staff apply them, GrowLoop never prices), limits, a validity window and instructions.
   - Lifecycle: DRAFT → ACTIVE ⇄ INACTIVE → ARCHIVED; rewards are never deleted.

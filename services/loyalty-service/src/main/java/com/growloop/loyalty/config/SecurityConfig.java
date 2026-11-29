@@ -38,6 +38,7 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers("/internal/v1/loyalty/holds", "/internal/v1/loyalty/holds/**").hasAuthority("SCOPE_loyalty.holds")
                         .requestMatchers(HttpMethod.GET, "/internal/v1/loyalty/programs/activated").hasAuthority("SCOPE_loyalty.programs.read")
+                        .requestMatchers("/internal/v1/loyalty/bonuses", "/internal/v1/loyalty/bonuses/*").hasAuthority("SCOPE_loyalty.bonuses")
                         .anyRequest().denyAll())
                 .oauth2ResourceServer(rs -> rs
                         .jwt(jwt -> jwt.decoder(decoder).jwtAuthenticationConverter(new GrowLoopJwtAuthenticationConverter()))

@@ -1,5 +1,9 @@
 import { request, requestWithMeta } from './http';
 import type {
+  AchievementPage, BadgeRequest, Challenge, ChallengePage, ChallengeRequest, EngagementBadge, EngagementSettings, EngagementSummary, Mission,
+  MissionPage, MissionRequest, MissionStatus, ParticipantPage, SettingsRequest, StreakPage,
+} from './types';
+import type {
   BusinessRedemption, BusinessRedemptionPage, RedeemResponse, RedemptionStatus, Reward, RewardPage, RewardRequest, RewardStatus, RewardVersion,
   VerifyResponse,
 } from './types';
@@ -119,4 +123,32 @@ export const api = {
   redeem: (idempotencyKey: string, redemptionId: string, verificationToken: string) =>
     requestWithMeta<RedeemResponse>(`/api/v1/rewards/redemptions/${encodeURIComponent(redemptionId)}/redeem`, {
       method: 'POST', body: { verificationToken }, headers: { 'Idempotency-Key': idempotencyKey } }),
+
+  // Phase 6 — engagement (contracts/engagement). Progress, streaks and badges are computed only by the server.
+  engagementSettings: () => requestWithMeta<EngagementSettings>('/api/v1/engagement/settings'),
+  updateEngagementSettings: (etag: string, body: SettingsRequest) =>
+    request<EngagementSettings>('/api/v1/engagement/settings', { method: 'PUT', body, headers: { 'If-Match': etag } }),
+  engagementSummary: () => request<EngagementSummary>('/api/v1/engagement/summary'),
+  missions: (params: { status?: MissionStatus | undefined; page?: number; size?: number }) =>
+    request<MissionPage>(`/api/v1/engagement/missions${query(params)}`),
+  mission: (missionId: string) => request<Mission>(`/api/v1/engagement/missions/${encodeURIComponent(missionId)}`),
+  createMission: (body: MissionRequest) => request<Mission>('/api/v1/engagement/missions', { method: 'POST', body }),
+  updateMission: (missionId: string, etag: string, body: MissionRequest) =>
+    request<Mission>(`/api/v1/engagement/missions/${encodeURIComponent(missionId)}`, { method: 'PUT', body, headers: { 'If-Match': etag } }),
+  missionAction: (missionId: string, action: 'activate' | 'pause' | 'end' | 'archive') =>
+    request<Mission>(`/api/v1/engagement/missions/${encodeURIComponent(missionId)}/${action}`, { method: 'POST' }),
+  missionParticipants: (missionId: string, page = 0) =>
+    request<ParticipantPage>(`/api/v1/engagement/missions/${encodeURIComponent(missionId)}/participants${query({ page, size: 20 })}`),
+  challenges: () => request<ChallengePage>('/api/v1/engagement/challenges?size=100'),
+  createChallenge: (body: ChallengeRequest) => request<Challenge>('/api/v1/engagement/challenges', { method: 'POST', body }),
+  challengeAction: (challengeId: string, action: 'activate' | 'end' | 'archive') =>
+    request<Challenge>(`/api/v1/engagement/challenges/${encodeURIComponent(challengeId)}/${action}`, { method: 'POST' }),
+  challengeParticipants: (challengeId: string) =>
+    request<ParticipantPage>(`/api/v1/engagement/challenges/${encodeURIComponent(challengeId)}/participants?size=50`),
+  engagementBadges: () => request<EngagementBadge[]>('/api/v1/engagement/badges'),
+  createBadge: (body: BadgeRequest) => request<EngagementBadge>('/api/v1/engagement/badges', { method: 'POST', body }),
+  badgeAction: (badgeId: string, action: 'activate' | 'deactivate') =>
+    request<EngagementBadge>(`/api/v1/engagement/badges/${encodeURIComponent(badgeId)}/${action}`, { method: 'POST' }),
+  badgeUnlocks: (badgeId: string) => request<AchievementPage>(`/api/v1/engagement/badges/${encodeURIComponent(badgeId)}/unlocks?size=50`),
+  streaks: (page = 0) => request<StreakPage>(`/api/v1/engagement/streaks${query({ page, size: 20 })}`),
 };

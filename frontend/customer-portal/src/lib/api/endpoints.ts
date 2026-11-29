@@ -1,5 +1,8 @@
 import { request, requestWithMeta } from './http';
 import type {
+  AchievementPage, MyBadge, MyChallenge, MyEngagement, MyMission, MyStreak,
+} from './types';
+import type {
   CustomerRewardPage, CustomerReward, IssuedRedemption, NotificationPage, PendingRedemption, Redemption, RedemptionPage, RedemptionStatus,
   UnlockPage, UnlockStatus,
 } from './types';
@@ -50,6 +53,20 @@ export const api = {
   readNotification: (notificationId: string) =>
     request<undefined>(`/api/v1/rewards/me/notifications/${encodeURIComponent(notificationId)}/read`, { method: 'POST' }),
   readAllNotifications: () => request<undefined>('/api/v1/rewards/me/notifications/read-all', { method: 'POST' }),
+
+  // Phase 6 — engagement (contracts/engagement). Read-only except joining; progress is never sent from here.
+  myEngagement: (businessId: string) => request<MyEngagement>(`/api/v1/engagement/me?businessId=${encodeURIComponent(businessId)}`),
+  myMissions: (businessId: string, view?: 'AVAILABLE' | 'COMPLETED') =>
+    request<MyMission[]>(`/api/v1/engagement/me/missions?businessId=${encodeURIComponent(businessId)}${view ? `&view=${view}` : ''}`),
+  myMission: (missionId: string) => request<MyMission>(`/api/v1/engagement/me/missions/${encodeURIComponent(missionId)}`),
+  joinMission: (missionId: string) => request<MyMission>(`/api/v1/engagement/me/missions/${encodeURIComponent(missionId)}/join`, { method: 'POST' }),
+  myChallenges: (businessId: string) => request<MyChallenge[]>(`/api/v1/engagement/me/challenges?businessId=${encodeURIComponent(businessId)}`),
+  joinChallenge: (challengeId: string) =>
+    request<MyChallenge>(`/api/v1/engagement/me/challenges/${encodeURIComponent(challengeId)}/join`, { method: 'POST' }),
+  myStreak: (businessId: string) => request<MyStreak>(`/api/v1/engagement/me/streak?businessId=${encodeURIComponent(businessId)}`),
+  myBadges: (businessId: string) => request<MyBadge[]>(`/api/v1/engagement/me/badges?businessId=${encodeURIComponent(businessId)}`),
+  myAchievements: (businessId: string) =>
+    request<AchievementPage>(`/api/v1/engagement/me/achievements?businessId=${encodeURIComponent(businessId)}&size=50`),
 };
 
 /** Version of the customer terms shown in this portal (must match Customer Service's CUSTOMER_TERMS_VERSION). */

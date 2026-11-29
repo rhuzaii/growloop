@@ -196,11 +196,13 @@ abstract class RewardsIntegrationTest {
             case "LoyaltyAwarded" -> "EARN";
             case "LoyaltyReversed" -> "REVERSAL";
             case "LoyaltyAdjusted" -> "ADJUSTMENT";
+            case "LoyaltyBonusAwarded" -> "BONUS";
             default -> "REDEEM";
         };
         String source = switch (entry) {
             case "EARN", "REVERSAL" -> "PURCHASE";
             case "ADJUSTMENT" -> "ADJUSTMENT";
+            case "BONUS" -> "ENGAGEMENT";
             default -> "REDEMPTION_HOLD";
         };
         return "{\"eventId\":\"" + eventId + "\",\"eventType\":\"" + type + "\",\"eventVersion\":1,\"occurredAt\":\"" + Instant.now()

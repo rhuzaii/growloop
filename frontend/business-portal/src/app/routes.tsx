@@ -22,6 +22,11 @@ import { RedemptionsPage } from '../features/rewards/RedemptionsPage';
 import { RewardFormPage } from '../features/rewards/RewardFormPage';
 import { RewardsPage } from '../features/rewards/RewardsPage';
 import { VerifyRedemptionPage } from '../features/rewards/VerifyRedemptionPage';
+import { BadgesPage } from '../features/engagement/BadgesPage';
+import { ChallengesPage } from '../features/engagement/ChallengesPage';
+import { EngagementPage } from '../features/engagement/EngagementPage';
+import { MissionFormPage } from '../features/engagement/MissionFormPage';
+import { MissionsPage } from '../features/engagement/MissionsPage';
 import { AppShell } from './AppShell';
 import { NotFound } from './pages';
 
@@ -58,6 +63,12 @@ export const routes: RouteObject[] = [
       { path: 'rewards/redemptions', element: <RedemptionsPage /> },
       { path: 'rewards/redemptions/:redemptionId', element: <RedemptionDetailPage /> },
       { path: 'redeem', element: <VerifyRedemptionPage /> },
+      { path: 'engagement', element: <EngagementPage /> },
+      { path: 'engagement/missions', element: <MissionsPage /> },
+      { path: 'engagement/missions/new', element: <MissionFormPage /> },
+      { path: 'engagement/missions/:missionId/edit', element: <MissionFormPage /> },
+      { path: 'engagement/challenges', element: <ChallengesPage /> },
+      { path: 'engagement/badges', element: <BadgesPage /> },
       { path: 'staff', element: <StaffPage /> },
       { path: 'settings', element: <SettingsPage /> },
     ],

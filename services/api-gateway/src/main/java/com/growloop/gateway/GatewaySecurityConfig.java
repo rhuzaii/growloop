@@ -30,7 +30,7 @@ class GatewaySecurityConfig {
 
     static final String[] BEARER_ROUTES = {
             "/api/v1/businesses/**", "/api/v1/staff/**", "/api/v1/customers/**", "/api/v1/purchases/**",
-            "/api/v1/loyalty/**", "/api/v1/rewards/**"};
+            "/api/v1/loyalty/**", "/api/v1/rewards/**", "/api/v1/engagement/**"};
 
     @Bean
     SecurityWebFilterChain securityWebFilterChain(ServerHttpSecurity http, ReactiveJwtDecoder decoder,

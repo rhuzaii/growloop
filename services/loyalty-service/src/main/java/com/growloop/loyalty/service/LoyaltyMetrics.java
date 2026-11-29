@@ -29,6 +29,10 @@ public class LoyaltyMetrics {
                 .tag("action", action).tag("outcome", outcome).register(registry).increment();
     }
 
+    public void bonus(String outcome) {
+        Counter.builder("growloop.loyalty.bonuses").description("Engagement bonus calls by outcome").tag("outcome", outcome).register(registry).increment();
+    }
+
     public void staleHolds(int count) {
         Counter.builder("growloop.loyalty.holds.stale").description("Holds HELD for more than 24 hours (alert only)")
                 .register(registry).increment(count);

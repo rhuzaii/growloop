@@ -18,6 +18,7 @@ services:
       PURCHASE_DB_PASSWORD: ${PURCHASE_DB_PASSWORD:?set in .env}
       LOYALTY_DB_PASSWORD: ${LOYALTY_DB_PASSWORD:?set in .env}
       REWARDS_DB_PASSWORD: ${REWARDS_DB_PASSWORD:?set in .env}
+      ENGAGEMENT_DB_PASSWORD: ${ENGAGEMENT_DB_PASSWORD:?set in .env}
     ports:
       - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     volumes:

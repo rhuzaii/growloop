@@ -32,7 +32,8 @@ public class LedgerService {
             id, account_id, customer_id, program_id, program_version_id, loyalty_type, entry_type, delta, balance_after, account_sequence,
             source_type, source_id, reason, actor_id, created_at""";
     private static final Map<String, String> EVENT_TYPES = Map.of("EARN", "LoyaltyAwarded", "REVERSAL", "LoyaltyReversed",
-            "ADJUSTMENT", "LoyaltyAdjusted", "REDEEM", "LoyaltyRedeemed");
+            "ADJUSTMENT", "LoyaltyAdjusted", "REDEEM", "LoyaltyRedeemed", "BONUS",
+            "LoyaltyBonusAwarded");
 
     private final JdbcTemplate jdbc;
     private final OutboxWriter outbox;
@@ -101,6 +102,10 @@ public class LedgerService {
                 p.businessId(), p.causationId(), payload);
         return new LedgerEntry(entryId, account.id(), p.customerId(), p.programId(), p.programVersionId(), p.type().name(), p.entryType(), p.delta(),
                 balanceAfter, sequence, p.sourceType(), p.sourceId(), p.reason(), p.actorId(), now);
+    }
+
+    public UUID businessOf(UUID accountId) {
+        return jdbc.queryForObject("select business_id from loyalty_accounts where id = ?", UUID.class, accountId);
     }
 
     public List<LedgerEntry> entries(String where, Object... args) {

@@ -63,7 +63,7 @@ class GatewayContractIT {
 
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) throws IOException {
-        for (String target : List.of("identity", "business", "customer", "purchase", "rewards")) {
+        for (String target : List.of("identity", "business", "customer", "purchase", "rewards", "engagement")) {
             HttpServer server = backend(target);
             registry.add(target.toUpperCase() + "_URI", () -> "http://localhost:" + server.getAddress().getPort());
         }
@@ -115,7 +115,8 @@ class GatewayContractIT {
                 {"GET", "/api/v1/businesses/me", "business"}, {"GET", "/api/v1/staff", "business"},
                 {"GET", "/api/v1/customers/me", "customer"}, {"POST", "/api/v1/customers/register", "customer"},
                 {"GET", "/api/v1/customers/me/purchases", "purchase"}, {"GET", "/api/v1/purchases", "purchase"},
-                {"GET", "/api/v1/rewards", "rewards"}, {"POST", "/api/v1/rewards/redemptions/verify", "rewards"}};
+                {"GET", "/api/v1/rewards", "rewards"}, {"POST", "/api/v1/rewards/redemptions/verify", "rewards"},
+                {"GET", "/api/v1/engagement/me", "engagement"}, {"POST", "/api/v1/engagement/missions", "engagement"}};
         for (String[] r : routes) {
             client.method(HttpMethod.valueOf(r[0])).uri(r[1]).exchange()
                     .expectStatus().isUnauthorized()

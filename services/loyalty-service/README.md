@@ -35,6 +35,13 @@ Contracts: `contracts/loyalty/openapi.yaml`, `contracts/loyalty/README.md` (even
   - an hourly and startup **reconciliation** that reports mismatches and never repairs them; corrections are ADJUSTMENT entries;
   - `make loyalty-events`, `make loyalty-dead-letters`.
 
+## Phase 6 addition (engagement bonuses, ADR-015)
+- `POST /internal/v1/loyalty/bonuses` and `GET /internal/v1/loyalty/bonuses/{bonusId}`, service tokens with scope `loyalty.bonuses` (only the `engagement-service` client has it).
+- Idempotent on `bonusId` (the engagement completion ID). The account row is locked before re-checking, so concurrent calls post one entry.
+- Posts a ledger entry `BONUS` with source `ENGAGEMENT`. A unique index allows one bonus per completion (`V5__bonus_entries.sql`).
+- Publishes `LoyaltyBonusAwarded` v1. Rewards counts it towards unlocks.
+- A bonus never earns engagement progress.
+
 ## Phase 5 addition (redemption holds, ADR-008)
 - **Internal API for rewards-service** (`/internal/v1/loyalty/holds…`, never routed by the Gateway): create, get, consume and release a hold. `holdId` is the Rewards redemptionId; every call is idempotent on it.
   - A hold needs `availableBalance = balance − held_total ≥ amount`. The account row is locked, so concurrent holds cannot over-commit.

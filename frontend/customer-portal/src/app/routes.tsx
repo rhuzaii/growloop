@@ -6,6 +6,8 @@ import { HomePage } from '../features/home/HomePage';
 import { LoyaltyPage } from '../features/home/LoyaltyPage';
 import { ProfilePage } from '../features/home/ProfilePage';
 import { PurchasesPage } from '../features/home/PurchasesPage';
+import { MissionDetailPage } from '../features/engagement/MissionDetailPage';
+import { ProgressPage } from '../features/engagement/ProgressPage';
 import { JoinPage } from '../features/join/JoinPage';
 import { NotificationsPage } from '../features/rewards/NotificationsPage';
 import { RedemptionPage } from '../features/rewards/RedemptionPage';
@@ -30,6 +32,8 @@ export const routes: RouteObject[] = [
           { path: 'rewards', element: <RewardsPage /> },
           { path: 'rewards/:rewardId', element: <RewardDetailPage /> },
           { path: 'redemptions/:redemptionId', element: <RedemptionPage /> },
+          { path: 'progress', element: <ProgressPage /> },
+          { path: 'missions/:missionId', element: <MissionDetailPage /> },
           { path: 'notifications', element: <NotificationsPage /> },
           { path: 'purchases', element: <PurchasesPage /> },
           { path: 'profile', element: <ProfilePage /> },

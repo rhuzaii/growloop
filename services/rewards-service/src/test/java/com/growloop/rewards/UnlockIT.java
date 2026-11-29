@@ -130,6 +130,18 @@ class UnlockIT extends RewardsIntegrationTest {
     }
 
     @Test
+    void anEngagementBonusIsABalanceChangeLikeAnyOtherAndCanUnlockARewardWithoutAGap() throws Exception {
+        Cafe cafe = cafe("STAMPS");
+        UUID coffee = activeReward(cafe, reward("Free Cappuccino", "STAMPS", 5, ""));
+        UUID customer = customerOf(cafe);
+        earn(cafe, customer, "STAMPS", 3);
+        balanceEvent(cafe, customer, "LoyaltyBonusAwarded", "STAMPS", 5); // Phase 6: BONUS entry (sequence 2)
+        assertThat(unlocks(customer, coffee)).isEqualTo(1);
+        earn(cafe, customer, "STAMPS", 6); // sequence 3 follows without a gap
+        assertThat(count("select account_sequence from loyalty_balance_projection where customer_id = ?", customer)).isEqualTo(3);
+    }
+
+    @Test
     void rewardsActivatedLaterDoNotUnlockRetroactively() throws Exception {
         Cafe cafe = cafe("STAMPS");
         UUID customer = customerOf(cafe);

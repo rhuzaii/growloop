@@ -6,7 +6,7 @@ export function unit(type: string, n: number): string {
   return `${n} ${word}${Math.abs(n) === 1 ? '' : 's'}`;
 }
 
-const ENTRY: Record<string, string> = { EARN: 'earned', REVERSAL: 'reversed', ADJUSTMENT: 'adjusted', REDEEM: 'redeemed' };
+const ENTRY: Record<string, string> = { EARN: 'earned', REVERSAL: 'reversed', ADJUSTMENT: 'adjusted', REDEEM: 'redeemed', BONUS: 'bonus (engagement)' };
 
 /** "Stamp earned", "Points reversed", … (ADR-010 entry types shown with the program's loyalty type, Phase 4 L9). */
 export function entryLabel(entry: Pick<LedgerEntry, 'entryType' | 'loyaltyType'>): string {

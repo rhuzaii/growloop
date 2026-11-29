@@ -3,9 +3,9 @@
 Café-focused customer loyalty and engagement platform (B2B2C). Its parts:
 - a **Business Portal** for owners, managers and staff;
 - a mobile-first, QR-accessible **Customer Portal**;
-- seven independently deployable **Spring Boot microservices**, each owning its own database.
+- eight independently deployable **Spring Boot microservices**, each owning its own database.
 
-> **Status: Phase 5 (rewards and redemption).**
+> **Status: Phase 6 (customer engagement and gamification).**
 > - **Phase 2:** onboarding and sign-in.
 > - **Phase 3:** purchases.
 > - **Phase 4:** stamp and points programs with immutable versions, an append-only loyalty ledger fed by purchase events,
@@ -13,8 +13,10 @@ Café-focused customer loyalty and engagement platform (B2B2C). Its parts:
 > - **Phase 5:** reward catalogue with versions, per-reward unlocks from loyalty events, a customer wallet, one-time
 >   redemption codes verified by staff in two steps, loyalty holds and debits with a recovery worker, and in-app reward
 >   notifications.
+> - **Phase 6:** missions, challenges, visit streaks in the café's time zone, badges and achievements, all derived from
+>   purchase and loyalty events by a new Engagement Service, with loyalty bonuses on completion and screens in both portals.
 > Product truth: [`docs/product/00_ORIGINAL_GROWLOOP_PRD.md`](docs/product/00_ORIGINAL_GROWLOOP_PRD.md).
-> Approved architecture: [`docs/decisions/`](docs/decisions/README.md) (ADR-001…014) and the frozen v1 contracts in
+> Approved architecture: [`docs/decisions/`](docs/decisions/README.md) (ADR-001…015) and the frozen v1 contracts in
 > [`docs/product/04_API_CONTRACTS.md`](docs/product/04_API_CONTRACTS.md) / [`05_EVENT_CONTRACTS.md`](docs/product/05_EVENT_CONTRACTS.md).
 > Working rules for Claude: [`CLAUDE.md`](CLAUDE.md).
 
@@ -31,6 +33,7 @@ Café-focused customer loyalty and engagement platform (B2B2C). Its parts:
 | `services/purchase-service` | Purchases and cancellations · :8084 · `purchase_db` | B |
 | `services/loyalty-service` | Programs, ledger, balances, holds · :8085 · `loyalty_db` | B |
 | `services/rewards-service` | Rewards, redemptions, codes · :8086 · `rewards_db` | B |
+| `services/engagement-service` | Missions, challenges, streaks, badges, achievements · :8087 · `engagement_db` | B |
 | `frontend/business-portal` | React portal for businesses · :5173 | A |
 | `frontend/customer-portal` | Mobile-first React portal for customers · :5174 | B |
 | `contracts/` | Shared JSON Schemas, common OpenAPI components, validation tooling; per-service contracts added per phase | Joint |
@@ -80,6 +83,17 @@ make dev-portals    # Business Portal http://localhost:5173 · Customer Portal h
    **Development OTP:** no SMS is sent; the code is the `GROWLOOP_DEV_OTP` value in your `.env`.
 
 End-to-end tests against this running stack: `set -a; source .env; set +a; make e2e`.
+
+## Try the Phase 6 journeys locally
+
+Run `make env` and `make infra-ensure-dbs` (adds the Phase 6 keys and `engagement_db`), restart Identity and then the other
+services, also run `make run-engagement`, and follow
+[`docs/testing/PHASE_6_MANUAL_TESTING_GUIDE.md`](docs/testing/PHASE_6_MANUAL_TESTING_GUIDE.md).
+- **Business Portal:** owners and managers use **Engagement**: summary, streak and time-zone settings, missions,
+  challenges and badges.
+- **Customer Portal:** **Progress** shows your visit streak, missions (with joining), challenges, badges and achievements;
+  **Home** shows a short summary.
+- **Events:** `make engagement-events`, `make engagement-dead-letters`.
 
 ## Try the Phase 5 journeys locally
 
@@ -140,7 +154,7 @@ make infra-down              # stop infrastructure (keeps data); make infra-rese
 
 | Job | What it runs |
 |---|---|
-| Backend | `./mvnw verify`: enforcer rules, unit tests, Testcontainers integration tests for all seven services |
+| Backend | `./mvnw verify`: enforcer rules, unit tests, Testcontainers integration tests for all eight services |
 | Contracts and portals | contract validation, lint, typecheck, tests, build, and a check that no mock code is in production bundles |
 | Infrastructure | Compose up, then `verify-infra.sh` (database ownership and isolation, Kafka, Redis auth) |
 | Secrets | gitleaks over the full history |

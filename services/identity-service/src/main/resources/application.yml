@@ -71,6 +71,10 @@ growloop:
       rewards-service:
         secret-sha256: ${REWARDS_SERVICE_CLIENT_SECRET_SHA256:}
         scopes: [loyalty.holds, loyalty.programs.read]
+      # Phase 6 (ADR-015 G12): Engagement → Loyalty mission bonuses and program-type read.
+      engagement-service:
+        secret-sha256: ${ENGAGEMENT_SERVICE_CLIENT_SECRET_SHA256:}
+        scopes: [loyalty.bonuses, loyalty.programs.read]
 
 management:
   endpoints:
