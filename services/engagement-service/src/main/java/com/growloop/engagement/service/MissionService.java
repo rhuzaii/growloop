@@ -79,7 +79,7 @@ public class MissionService {
         }
         if (m.everActivated()) {
             boolean goalsChanged = !m.type().equals(r.type()) || !json.readTree(store.goalsJson(m.goals())).equals(json.readTree(goalsJson(r.goals())))
-                    || m.minimumAmount().compareTo(new BigDecimal(r.minimumPurchaseAmount())) != 0 || !m.startsAt().equals(r.startsAt())
+                    || m.minimumAmount().compareTo(new BigDecimal(r.minimumPurchaseAmount())) != 0 || !sameStoredInstant(m.startsAt(), r.startsAt())
                     || !m.participation().equals(r.participation()) || !m.outcomeKind().equals(r.outcome().kind())
                     || !Objects.equals(m.outcomeAmount(), r.outcome().amount());
             if (goalsChanged) {
@@ -239,6 +239,11 @@ public class MissionService {
                 m.minimumAmount().setScale(2).toPlainString(), m.startsAt(), m.endsAt(), m.participation(), m.maxParticipants(),
                 new Outcome(m.outcomeKind(), m.outcomeAmount()), m.status(), m.everActivated(), participants == null ? 0 : participants,
                 completions == null ? 0 : completions, m.etag(), m.createdAt(), m.updatedAt());
+    }
+
+    /** PostgreSQL keeps microseconds (rounded), so a client's nanosecond value equals its stored form within 1 µs. */
+    static boolean sameStoredInstant(Instant stored, Instant requested) {
+        return Math.abs(java.time.Duration.between(stored, requested).toNanos()) < 1_000;
     }
 
     static List<Goal> goals(List<Goals.Goal> goals) {

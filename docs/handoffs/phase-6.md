@@ -53,6 +53,13 @@
 - **Fix:** the statement was removed. The regression test `OutcomeAndSecurityIT.theHourlyPurgeRunsAgainstThisServicesSchema` runs the purge against the real schema.
 - **After the restart:** the log has no errors, and reconciliation reports that derived values match the facts.
 
+**Found by GitHub CI (Linux) after the first push:**
+- **What failed:** renaming an active mission was refused with `MISSION_GOAL_LOCKED` when the client's start time had nanoseconds. Linux clocks give nanoseconds, while PostgreSQL stores microseconds, rounded.
+- **Why it was missed locally:** macOS clocks give microseconds, which hid the problem.
+- **Fix:** missions and challenges now treat start times within 1 µs as unchanged.
+- **Test:** a deterministic test (`.123456789Z`) now fails on every platform without the fix.
+- **Retry test:** the bonus-rejection test now retries an attempt that timed out on a loaded machine, as the worker does in production.
+
 **Observed and expected:** on its first start, Engagement reads the full event history while its customer-link projection is still catching up. Two events were retried once (transient `CUSTOMER_LINK_PENDING`), then all 68 were processed; nothing was dead-lettered.
 
 ## Database migrations

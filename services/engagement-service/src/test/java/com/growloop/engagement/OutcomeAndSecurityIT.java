@@ -71,7 +71,11 @@ class OutcomeAndSecurityIT extends EngagementIntegrationTest {
         LOYALTY.programs.put(cafe.businessId(), "POINTS"); // the program changed type after activation
         UUID customer = customerOf(cafe);
         purchase(cafe, customer);
-        jobs.grantOutcomes();
+        // A slow machine can turn an attempt into an unknown answer (timeout): the worker then retries, as in production.
+        for (int attempt = 0; attempt < 3 && "PENDING".equals(outcomeStatus(missionId, customer)); attempt++) {
+            jdbc.update("update outcomes set next_attempt_at = now() where customer_id = ?", customer);
+            jobs.grantOutcomes();
+        }
         assertThat(outcomeStatus(missionId, customer)).isEqualTo("FAILED");
         assertThat(count("select count(*) from audit_log where business_id = ? and action = 'ENGAGEMENT_OUTCOME_FAILED'", cafe.businessId())).isEqualTo(1);
         assertThat(myMission(customer, missionId).get("status").asString()).isEqualTo("COMPLETED");
@@ -102,6 +106,14 @@ class OutcomeAndSecurityIT extends EngagementIntegrationTest {
         assertThat(code(mvc.perform(put.content(visits(5, "AUTO"))).andReturn())).isEqualTo("422 MISSION_GOAL_LOCKED");
         JsonNode renamed = body(mvc.perform(put.content(with(original, "{\"name\":\"Three-visit week\"}"))).andReturn());
         assertThat(renamed.get("name").asString()).isEqualTo("Three-visit week");
+        // PostgreSQL keeps microseconds: re-sending a start time with nanoseconds is not a goal change (found on Linux CI).
+        String precise = with(visits(3, "AUTO"), "{\"startsAt\":\"2026-09-01T00:00:00.123456789Z\"}");
+        UUID second = UUID.fromString(body(call("POST", cafe.owner(), "/api/v1/engagement/missions", precise)).get("missionId").asString());
+        JsonNode secondActive = body(call("POST", cafe.owner(), "/api/v1/engagement/missions/" + second + "/activate", null));
+        var rename = org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put("/api/v1/engagement/missions/" + second)
+                .header("Authorization", "Bearer " + cafe.owner()).header("If-Match", secondActive.get("etag").asString()).contentType("application/json");
+        MvcResult renamedPrecise = mvc.perform(rename.content(with(precise, "{\"name\":\"Renamed\"}"))).andReturn();
+        assertThat(renamedPrecise.getResponse().getStatus()).isEqualTo(200);
         assertThrows(Exception.class, () -> jdbc.update("update missions set goals = '[]' where id = ?", id));
         call("POST", cafe.owner(), "/api/v1/engagement/missions/" + id + "/end", null);
         assertThat(body(call("POST", cafe.owner(), "/api/v1/engagement/missions/" + id + "/archive", null)).get("status").asString()).isEqualTo("ARCHIVED");

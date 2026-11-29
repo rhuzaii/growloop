@@ -75,7 +75,7 @@ public class ChallengeService {
             throw MissionService.invalidState("An ended or archived challenge cannot be edited.");
         }
         if (c.everActivated()) {
-            boolean locked = !missionIds(challengeId).equals(r.missionIds()) || !c.startsAt().equals(r.startsAt())
+            boolean locked = !missionIds(challengeId).equals(r.missionIds()) || !MissionService.sameStoredInstant(c.startsAt(), r.startsAt())
                     || !c.participation().equals(r.participation()) || !c.outcomeKind().equals(r.outcome().kind())
                     || !Objects.equals(c.outcomeAmount(), r.outcome().amount());
             if (locked) {
