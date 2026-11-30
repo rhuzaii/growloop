@@ -8,6 +8,11 @@ Reward catalogue and eligibility, RewardUnlocked per reward, redemption state ma
 Binding decisions: ADR-007, ADR-008, ADR-009, ADR-013. Contracts: `docs/product/04_API_CONTRACTS.md`, `05_EVENT_CONTRACTS.md`.
 Contracts: `contracts/rewards/openapi.yaml`, `contracts/rewards/README.md` (eligibility, redemption protocol, recovery, decisions R1–R16), `contracts/events/reward/`.
 
+## Phase 8 addition (summary, ADR-011 §8)
+- `GET /api/v1/rewards/summary`: OWNER and MANAGER (FULL), STAFF (LIMITED: redemptions they completed, today only).
+- Counts only `REDEEMED` redemptions (confirmed Loyalty debit) by `redeemed_at` over today, 7 and 30 business calendar days; every other state is ignored.
+- Calendar: `REWARDS_BUSINESS_TIME_ZONE` (default `Asia/Kolkata`).
+
 ## Phase 6 note
 `LoyaltyBonusAwarded` (entry type BONUS, source ENGAGEMENT) is applied to the balance projection like any other ledger event, so a mission bonus can unlock a reward.
 
@@ -68,6 +73,7 @@ Customer-link projection only:
 | `IDENTITY_TOKEN_URI` | Client-credentials token endpoint (default `http://localhost:8081/internal/v1/oauth/token`) |
 | `SERVICE_CLIENT_ID` / `SERVICE_CLIENT_SECRET` | Rewards' service client (`rewards-service`; secret from `REWARDS_SERVICE_CLIENT_SECRET`) |
 | `REWARDS_RECOVERY_DELAY` / `REWARDS_EXPIRY_DELAY` | Recovery worker and expiry job intervals (defaults `2s`, `30s`) |
+| `REWARDS_BUSINESS_TIME_ZONE` | Calendar for the summary windows (default `Asia/Kolkata`) |
 
 ## Run and test
 ```bash

@@ -17,6 +17,10 @@ Foundation only:
 
 **No business functionality is implemented yet.**
 
+## Phase 8 addition (dashboard summary, ADR-011 §8)
+- `GET /api/v1/customers/summary`: OWNER and MANAGER only (`403` for STAFF). `totalCustomers` is the number of ACTIVE memberships of the token's business; `newLast7Days` and `newLast30Days` count those that joined in the window (business calendar days, including today).
+- Built only from this service's own `customer_memberships`; no other service is called. Calendar: `CUSTOMER_BUSINESS_TIME_ZONE` (default `Asia/Kolkata`).
+
 ## Phase 4 addition (customer summary projection, L3)
 - Consumes `growloop.purchase.events.v1` and `growloop.loyalty.events.v1` (group `customer-service-v1`), with the inbox in `processed_events` and poison messages sent to `<topic>.dlt`.
 - Maintains `customer_business_summaries`:
@@ -39,6 +43,7 @@ Foundation only:
 | Variable | Purpose |
 |---|---|
 | `SERVER_PORT` | HTTP port (default `8083`) |
+| `CUSTOMER_BUSINESS_TIME_ZONE` | Calendar for the summary windows (default `Asia/Kolkata`) |
 | `DATABASE_URL` | JDBC URL (default `jdbc:postgresql://localhost:5432/customer_db`) |
 | `DATABASE_USERNAME` | DB user (default `customer_svc`) |
 | `DATABASE_PASSWORD` | DB password, **required, no default** |
