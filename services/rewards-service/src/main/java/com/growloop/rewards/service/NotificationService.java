@@ -29,9 +29,12 @@ public class NotificationService {
 
     @Transactional(propagation = Propagation.MANDATORY)
     public void create(UUID customerId, UUID businessId, String type, UUID rewardId, @Nullable UUID redemptionId) {
+        // ADR-012: an erased customer gets no new notification, even from a change that was already in flight.
         jdbc.update("""
                 insert into customer_reward_notifications (id, customer_id, business_id, type, reward_id, redemption_id, created_at)
-                values (?, ?, ?, ?, ?, ?, now())""", UUID.randomUUID(), customerId, businessId, type, rewardId, redemptionId);
+                select ?, ?, ?, ?, ?, ?, now()
+                where not exists (select 1 from customer_business_links where customer_id = ? and business_id = ? and status = 'ERASED')""",
+                UUID.randomUUID(), customerId, businessId, type, rewardId, redemptionId, customerId, businessId);
     }
 
     @Transactional(readOnly = true)

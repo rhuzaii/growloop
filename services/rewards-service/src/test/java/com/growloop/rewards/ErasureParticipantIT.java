@@ -2,11 +2,14 @@ package com.growloop.rewards;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.growloop.rewards.service.NotificationService;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.test.web.servlet.MvcResult;
 import tools.jackson.databind.JsonNode;
 
@@ -17,6 +20,11 @@ import tools.jackson.databind.JsonNode;
 class ErasureParticipantIT extends RewardsIntegrationTest {
 
     private static final String PRIVACY_TOPIC = "growloop.privacy.erasure-confirmations.v1";
+
+    @Autowired
+    TransactionTemplate tx;
+    @Autowired
+    NotificationService notifications;
 
     private void send(UUID customer, String event) throws Exception {
         kafkaTemplate.send(CUSTOMER_TOPIC, customer.toString(), event).get();
@@ -115,6 +123,53 @@ class ErasureParticipantIT extends RewardsIntegrationTest {
         waitFor(() -> count("select count(*) from processed_events where event_id = ?", after) == 1);
 
         assertThat(recordsWithKey(CUSTOMER_TOPIC + ".dlt", customer.toString(), 1)).extracting(ConsumerRecord::value).contains(bad);
+    }
+
+    @Test
+    void aLateLoyaltyEventAfterErasureUnlocksNothingAndIsAcknowledgedNotDeadLettered() throws Exception {
+        Cafe cafe = cafe("STAMPS");
+        UUID reward = activeReward(cafe, reward("Free Cappuccino", "STAMPS", 5, ""));
+        UUID customer = customerOf(cafe);
+        earn(cafe, customer, "STAMPS", 1);
+        UUID erased = UUID.randomUUID();
+        send(customer, statusChanged(erased, customer, cafe.businessId(), 2, "ERASED"));
+        waitFor(() -> count("select count(*) from processed_events where event_id = ?", erased) == 1);
+        long unlocksBefore = count("select count(*) from outbox_events where event_type = 'RewardUnlocked' and partition_key = ?", customer.toString());
+
+        // A loyalty event that was already in flight arrives through Kafka and would cross the 5-stamp threshold.
+        LOYALTY.balance(customer, cafe.businessId(), 6);
+        UUID late = UUID.randomUUID();
+        kafkaTemplate.send(LOYALTY_TOPIC, customer.toString(),
+                loyaltyEvent(late, "LoyaltyAwarded", customer, cafe.businessId(), "STAMPS", 5, 6, 2)).get();
+        waitFor(() -> count("select count(*) from processed_events where event_id = ?", late) == 1);
+
+        // Processed and acknowledged: the balance projection moved on, but nothing was unlocked, announced or notified.
+        assertThat(jdbc.queryForObject("select balance from loyalty_balance_projection where customer_id = ?", Long.class, customer)).isEqualTo(6);
+        assertThat(count("select count(*) from reward_unlocks where customer_id = ?", customer)).isZero();
+        assertThat(count("select count(*) from customer_reward_notifications where customer_id = ?", customer)).isZero();
+        assertThat(count("select count(*) from outbox_events where event_type = 'RewardUnlocked' and partition_key = ?", customer.toString()))
+                .isEqualTo(unlocksBefore);
+        // It was not dead-lettered.
+        assertThat(recordsWithKey(LOYALTY_TOPIC + ".dlt", customer.toString(), 1)).isEmpty();
+        // And a new redemption is refused.
+        assertThat(request(customer, reward).getResponse().getStatus()).isEqualTo(409);
+        assertThat(count("select count(*) from redemptions where customer_id = ?", customer)).isZero();
+    }
+
+    @Test
+    void aNotificationIsNeverCreatedForAnErasedCustomerButStillForOthers() throws Exception {
+        Cafe cafe = cafe("STAMPS");
+        UUID reward = activeReward(cafe, reward("Free Cappuccino", "STAMPS", 5, ""));
+        UUID active = customerOf(cafe);
+        UUID gone = customerOf(cafe);
+        jdbc.update("update customer_business_links set status = 'ERASED', membership_version = 2 where customer_id = ?", gone);
+
+        tx.executeWithoutResult(s -> {
+            notifications.create(active, cafe.businessId(), "REWARD_REDEEMED", reward, null);
+            notifications.create(gone, cafe.businessId(), "REWARD_REDEEMED", reward, null);
+        });
+        assertThat(count("select count(*) from customer_reward_notifications where customer_id = ?", active)).isEqualTo(1);
+        assertThat(count("select count(*) from customer_reward_notifications where customer_id = ?", gone)).isZero();
     }
 
     private static String statusChanged(UUID eventId, UUID customer, UUID business, int version, String status) {

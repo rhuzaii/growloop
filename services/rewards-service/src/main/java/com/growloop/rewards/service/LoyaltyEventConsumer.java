@@ -138,6 +138,13 @@ public class LoyaltyEventConsumer {
                 where customer_id = ? and business_id = ?""", c.balanceAfter(), c.sequence(), c.accountId(), c.loyaltyType(), c.customerId(),
                 c.businessId());
 
+        // ADR-012: the balance projection above stays in sequence, but an erased customer unlocks nothing (the event is still acknowledged).
+        Boolean erased = jdbc.queryForObject(
+                "select exists (select 1 from customer_business_links where customer_id = ? and business_id = ? and status = 'ERASED')", Boolean.class,
+                c.customerId(), c.businessId());
+        if (Boolean.TRUE.equals(erased)) {
+            return "SKIPPED_ERASED";
+        }
         Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
         List<RewardRow> active = jdbc.query(RewardService.REWARD_SELECT + " where r.business_id = ? and r.status = 'ACTIVE' and r.loyalty_type = ?",
                 RewardService::rewardRow, c.businessId(), c.loyaltyType());

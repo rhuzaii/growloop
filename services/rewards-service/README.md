@@ -11,6 +11,7 @@ Contracts: `contracts/rewards/openapi.yaml`, `contracts/rewards/README.md` (elig
 ## Phase 8 addition (customer erasure, ADR-012)
 - Consumes `CustomerMembershipStatusChanged`: an `ERASED` link blocks new redemptions; an older version never reactivates it.
 - Consumes `CustomerErasureRequested` in one transaction: the customer in-app notifications are deleted, every `ISSUED` redemption starts its release (`RELEASING`, target `CANCELLED`, reason `CUSTOMER_ERASED`) so the recovery worker releases the Loyalty hold (ADR-008), then Rewards confirms through its outbox.
+- Once the link is `ERASED`, a late loyalty event is still acknowledged and keeps the balance projection in sequence, but it creates no unlock, no `RewardUnlocked` and no notification, and no new redemption is accepted.
 - Redemptions, wallet entries and their history are kept with the pseudonymous customer ID. `RESERVING` and `REDEEMING` redemptions finish through the normal recovery worker; they are not cancelled.
 
 ## Phase 8 addition (summary, ADR-011 §8)
