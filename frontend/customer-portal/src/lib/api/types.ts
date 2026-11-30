@@ -15,6 +15,7 @@ export type CustomerProfile = customer['schemas']['CustomerProfile'];
 export type CustomerRegistration = customer['schemas']['CustomerRegistration'];
 export type RegisterCustomerRequest = customer['schemas']['RegisterCustomerRequest'];
 export type Preferences = customer['schemas']['Preferences'];
+export type ErasureRequest = customer['schemas']['ErasureRequest'];
 export type CustomerPurchase = purchase['schemas']['CustomerPurchase'];
 export type CustomerPurchasePage = purchase['schemas']['CustomerPurchasePage'];
 export type MyLoyalty = loyalty['schemas']['MyLoyalty'];
