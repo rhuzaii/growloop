@@ -1,3 +1,4 @@
+import { requestReauth } from '../auth/reauth';
 import { getSession, refreshSession } from '../auth/session';
 import { config } from '../config';
 import { ApiError, type ProblemDetails } from './problem';
@@ -21,7 +22,21 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
       return parse<T>(await send(path, options));
     }
   }
+  // A recent sign-in is required (ADR-012): ask for a new code, then retry once with the fresh token.
+  if (options.auth !== false && (await needsReauthentication(response)) && (await requestReauth())) {
+    return parse<T>(await send(path, options));
+  }
   return parse<T>(response);
+}
+
+/** `403 REAUTHENTICATION_REQUIRED`: the action needs a sign-in from the last few minutes. */
+async function needsReauthentication(response: Response): Promise<boolean> {
+  if (response.status !== 403) return false;
+  try {
+    return ((await response.clone().json()) as ProblemDetails).code === 'REAUTHENTICATION_REQUIRED';
+  } catch {
+    return false;
+  }
 }
 
 async function send(path: string, options: RequestOptions): Promise<Response> {
@@ -59,6 +74,8 @@ async function parse<T>(response: Response): Promise<T> {
 export async function requestWithMeta<T>(path: string, options: RequestOptions = {}): Promise<{ data: T; status: number; etag: string | null }> {
   let response = await send(path, options);
   if (response.status === 401 && options.auth !== false && getSession().accessToken && (await refreshSession())) {
+    response = await send(path, options);
+  } else if (options.auth !== false && (await needsReauthentication(response)) && (await requestReauth())) {
     response = await send(path, options);
   }
   const etag = response.headers.get('ETag');

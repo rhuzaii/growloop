@@ -2,20 +2,24 @@ import { type FormEvent, useState } from 'react';
 import { api } from '../lib/api/endpoints';
 import { errorMessage, isApiError } from '../lib/api/problem';
 import { applyTokenResponse } from '../lib/auth/session';
-import { toE164 } from '../lib/phone';
+import { maskMobile, toE164 } from '../lib/phone';
 import { Alert, Button, Field } from './ui';
 
-/** Mobile number → 6-digit code (ADR-003). Calls onVerified once the customer session exists. */
-export function PhoneOtp({ onVerified }: { onVerified: () => void }) {
+/**
+ * Mobile number → 6-digit code (ADR-003). Calls onVerified once the customer session exists.
+ * With {@code mobile} the number is fixed (signing in again as the same customer, ADR-012): there is no number to type,
+ * only "Send code", and the code goes to that customer's own number.
+ */
+export function PhoneOtp({ onVerified, mobile: fixedMobile }: { onVerified: () => void; mobile?: string }) {
   const [stage, setStage] = useState<'phone' | 'code'>('phone');
-  const [mobile, setMobile] = useState('');
+  const [mobile, setMobile] = useState(fixedMobile ?? '');
   const [requestId, setRequestId] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   async function sendCode(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const number = toE164(String(new FormData(event.currentTarget).get('mobile') ?? ''));
+    const number = fixedMobile ?? toE164(String(new FormData(event.currentTarget).get('mobile') ?? ''));
     if (!number) {
       setError('Enter a valid 10-digit mobile number.');
       return;
@@ -54,15 +58,22 @@ export function PhoneOtp({ onVerified }: { onVerified: () => void }) {
       {error && <Alert>{error}</Alert>}
       {stage === 'phone' ? (
         <form onSubmit={sendCode}>
-          <Field label="Mobile number" name="mobile" type="tel" inputMode="tel" autoComplete="tel" required placeholder="98765 43210" />
-          <Button type="submit" className="w-full" disabled={busy}>{busy ? 'Sending…' : 'Send code'}</Button>
+          {fixedMobile ? (
+            <p className="mb-3 text-sm text-muted">We will send a 6-digit code to {maskMobile(fixedMobile)}.</p>
+          ) : (
+            <Field label="Mobile number" name="mobile" type="tel" inputMode="tel" autoComplete="tel" required placeholder="98765 43210" />
+          )}
+          <Button type="submit" className="w-full" disabled={busy} autoFocus={Boolean(fixedMobile)}>{busy ? 'Sending…' : 'Send code'}</Button>
         </form>
       ) : (
         <form onSubmit={verify}>
-          <p className="mb-3 text-sm text-muted">Enter the 6-digit code sent to {mobile}.</p>
-          <Field label="Verification code" name="otp" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required />
+          <p className="mb-3 text-sm text-muted">Enter the 6-digit code sent to {fixedMobile ? maskMobile(mobile) : mobile}.</p>
+          <Field label="Verification code" name="otp" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required
+            autoFocus={Boolean(fixedMobile)} />
           <Button type="submit" className="w-full" disabled={busy}>{busy ? 'Verifying…' : 'Verify'}</Button>
-          <button type="button" className="mt-3 w-full text-sm text-brand-700 underline" onClick={() => setStage('phone')}>Use a different number</button>
+          {!fixedMobile && (
+            <button type="button" className="mt-3 w-full text-sm text-brand-700 underline" onClick={() => setStage('phone')}>Use a different number</button>
+          )}
         </form>
       )}
     </div>
