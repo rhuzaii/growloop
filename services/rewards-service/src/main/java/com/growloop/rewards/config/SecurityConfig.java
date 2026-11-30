@@ -39,6 +39,7 @@ public class SecurityConfig {
                         .hasAnyAuthority(BUSINESS_USERS)
                         .requestMatchers(HttpMethod.GET, "/api/v1/rewards/redemptions/*").hasAnyAuthority(BUSINESS_USERS)
                         .requestMatchers(HttpMethod.GET, "/api/v1/rewards/redemptions").hasAnyAuthority(MANAGERS)
+                        .requestMatchers(HttpMethod.GET, "/api/v1/rewards/summary").hasAnyAuthority(BUSINESS_USERS)
                         // Catalogue
                         .requestMatchers(HttpMethod.GET, "/api/v1/rewards", "/api/v1/rewards/*")
                         .hasAnyAuthority("ROLE_OWNER", "ROLE_MANAGER", "ROLE_STAFF", CUSTOMER)

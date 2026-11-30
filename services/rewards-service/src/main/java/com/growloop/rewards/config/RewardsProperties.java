@@ -1,6 +1,7 @@
 package com.growloop.rewards.config;
 
 import java.time.Duration;
+import java.time.ZoneId;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.DefaultValue;
 
@@ -24,7 +25,8 @@ public record RewardsProperties(
         @DefaultValue("5m") Duration verifyFailureWindow,
         @DefaultValue("5m") Duration verifyLockout,
         @DefaultValue("15m") Duration reservingGiveUp,
-        @DefaultValue("15m") Duration alertAge) {
+        @DefaultValue("15m") Duration alertAge,
+        @DefaultValue("Asia/Kolkata") ZoneId businessTimeZone) {
 
     public RewardsProperties {
         if (issuer == null || issuer.isBlank()) {
