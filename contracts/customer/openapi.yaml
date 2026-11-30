@@ -5,7 +5,7 @@ info:
   description: |
     Owner: Person B. Customer profile and customer–business memberships (ADR-003, ADR-006). Transcribes 04 §6.
     Phase 2: the customer's own profile and memberships. Phase 3: business-user search and customer details
-    (`GET /api/v1/customers`, `GET /api/v1/customers/{customerId}`). Erasure requests follow in Phase 6 (ADR-012).
+    (`GET /api/v1/customers`, `GET /api/v1/customers/{customerId}`). Phase 8: account erasure requests (ADR-012).
 
     customerId = the Identity `sub` of the customer token. The verified mobile number is never accepted from the
     client: Customer fetches it from Identity's internal contact endpoint (OI-1). `/customers/register` and
@@ -182,6 +182,78 @@ paths:
           content: { application/problem+json: { schema: { $ref: '../shared/common.openapi.yaml#/components/schemas/ProblemDetails' } } }
 
 
+  /api/v1/customers/me/erasure-requests:
+    post:
+      tags: [profile]
+      operationId: requestMyErasure
+      summary: Ask to erase the caller's account (irreversible; recent authentication required)
+      description: |
+        ADR-012. Requires a **recent authentication**: the token's `auth_time` must be within the last 10 minutes,
+        otherwise `403 REAUTHENTICATION_REQUIRED` and the portal repeats the OTP sign-in. A token without `auth_time`
+        is treated as not recent.
+
+        In one transaction Customer anonymizes the profile (name becomes "Deleted customer"; mobile number, email and date
+        of birth are cleared; communication preferences are deleted; consent history is kept without contact data), sets
+        every membership to `ERASED`, and writes `CustomerMembershipStatusChanged` and `CustomerErasureRequested` to the
+        outbox. Each service then erases its own data and confirms on `growloop.privacy.erasure-confirmations.v1`; the
+        request is `COMPLETED` when every required participant has confirmed.
+
+        **Idempotent.** A customer has at most one erasure request: repeating the call returns the same
+        `erasureRequestId` and its current status, and sends nothing again. Erasure is irreversible.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ErasureRequestBody' }
+            examples:
+              default: { value: { confirm: true } }
+      responses:
+        '202':
+          description: Accepted. Erasure continues asynchronously.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErasureRequest' }
+              examples:
+                default: { value: { erasureRequestId: a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d, status: REQUESTED, requestedAt: '2026-11-30T09:00:00Z', completedAt: null } }
+        '400': { $ref: '../shared/common.openapi.yaml#/components/responses/BadRequest' }
+        '401': { $ref: '../shared/common.openapi.yaml#/components/responses/Unauthorized' }
+        '403':
+          description: ACCESS_DENIED (not a customer token) or REAUTHENTICATION_REQUIRED (`auth_time` older than 10 minutes or missing).
+          content: { application/problem+json: { schema: { $ref: '../shared/common.openapi.yaml#/components/schemas/ProblemDetails' } } }
+        '404':
+          description: CUSTOMER_PROFILE_NOT_FOUND (nothing to erase).
+          content: { application/problem+json: { schema: { $ref: '../shared/common.openapi.yaml#/components/schemas/ProblemDetails' } } }
+
+  /api/v1/customers/me/erasure-requests/{erasureRequestId}:
+    get:
+      tags: [profile]
+      operationId: getMyErasureRequest
+      summary: Status of the caller's own erasure request
+      description: |
+        `REQUESTED` until every required participant has confirmed, then `COMPLETED`. Another customer's request answers
+        like a missing one (`404 ERASURE_REQUEST_NOT_FOUND`). Once Identity has erased the identity the customer can no
+        longer sign in, so the portal shows the final status from the response of the request itself.
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: erasureRequestId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: The request.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErasureRequest' }
+              examples:
+                completed: { value: { erasureRequestId: a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d, status: COMPLETED, requestedAt: '2026-11-30T09:00:00Z', completedAt: '2026-11-30T09:00:09Z' } }
+        '400': { $ref: '../shared/common.openapi.yaml#/components/responses/BadRequest' }
+        '401': { $ref: '../shared/common.openapi.yaml#/components/responses/Unauthorized' }
+        '403': { $ref: '../shared/common.openapi.yaml#/components/responses/Forbidden' }
+        '404':
+          description: ERASURE_REQUEST_NOT_FOUND (also another customer's request).
+          content: { application/problem+json: { schema: { $ref: '../shared/common.openapi.yaml#/components/schemas/ProblemDetails' } } }
+
   /api/v1/customers:
     get:
       tags: [business-customers]
@@ -303,6 +375,20 @@ components:
       bearerFormat: JWT
       description: Staff access token with an active business (`business_id`, `role` OWNER, MANAGER or STAFF).
   schemas:
+    ErasureRequestBody:
+      type: object
+      required: [confirm]
+      additionalProperties: false
+      properties:
+        confirm: { type: boolean, const: true, description: 'Must be true: the customer has seen that erasure is irreversible.' }
+    ErasureRequest:
+      type: object
+      required: [erasureRequestId, status, requestedAt, completedAt]
+      properties:
+        erasureRequestId: { type: string, format: uuid }
+        status: { type: string, enum: [REQUESTED, COMPLETED] }
+        requestedAt: { type: string, format: date-time }
+        completedAt: { type: ['string', 'null'], format: date-time, description: "null until every required participant has confirmed." }
     CustomerSummary:
       type: object
       required: [timeZone, totalCustomers, newLast7Days, newLast30Days]
