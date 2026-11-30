@@ -8,6 +8,8 @@ import { ProfilePage } from '../features/home/ProfilePage';
 import { PurchasesPage } from '../features/home/PurchasesPage';
 import { MissionDetailPage } from '../features/engagement/MissionDetailPage';
 import { ProgressPage } from '../features/engagement/ProgressPage';
+import { AccountDeletedPage } from '../features/account/AccountDeletedPage';
+import { DeleteAccountPage } from '../features/account/DeleteAccountPage';
 import { JoinPage } from '../features/join/JoinPage';
 import { NotificationsPage } from '../features/rewards/NotificationsPage';
 import { RedemptionPage } from '../features/rewards/RedemptionPage';
@@ -23,6 +25,7 @@ export const routes: RouteObject[] = [
       { index: true, element: <Navigate to="/home" replace /> },
       { path: 'join/:slug', element: <JoinPage /> },
       { path: 'login', element: <LoginPage /> },
+      { path: 'account-deleted', element: <AccountDeletedPage /> },
       {
         path: 'home',
         element: <HomeLayout />,
@@ -37,6 +40,7 @@ export const routes: RouteObject[] = [
           { path: 'notifications', element: <NotificationsPage /> },
           { path: 'purchases', element: <PurchasesPage /> },
           { path: 'profile', element: <ProfilePage /> },
+          { path: 'profile/delete', element: <DeleteAccountPage /> },
         ],
       },
       { path: '*', element: <NotFound /> },

@@ -23,3 +23,8 @@ export function knownCafes(): KnownCafe[] {
     return [];
   }
 }
+
+/** Forgets the cafés remembered on this device (used when the account is deleted). */
+export function forgetCafes(): void {
+  localStorage.removeItem(KEY);
+}

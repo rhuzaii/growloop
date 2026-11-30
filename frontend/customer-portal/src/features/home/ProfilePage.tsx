@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { type FormEvent, useState } from 'react';
+import { Link } from 'react-router';
 import { Alert, Button, Card, Field, Spinner } from '../../components/ui';
 import { api } from '../../lib/api/endpoints';
 import { errorMessage } from '../../lib/api/problem';
@@ -56,6 +57,12 @@ export function ProfilePage() {
             <span>Send me offers and news. Messages about your account and rewards are always sent.</span>
           </label>
         )}
+      </Card>
+      <Card title="Delete account">
+        <p className="mb-3 text-sm">Delete your account and your personal details. This cannot be undone.</p>
+        <Link to="/home/profile/delete" className="inline-block rounded-md border border-red-300 bg-white px-4 py-2 text-sm font-medium text-red-700 hover:bg-red-50">
+          Delete my account…
+        </Link>
       </Card>
     </>
   );
