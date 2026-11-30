@@ -40,6 +40,10 @@ final class Stubs {
         return "http://localhost:" + SERVER.getAddress().getPort();
     }
 
+    static String customerToken(UUID customerId, Instant authTime) {
+        return token(customerId, "CUSTOMER", List.of("ROLE_CUSTOMER"), null, authTime);
+    }
+
     static String customerToken(UUID customerId) {
         return token(customerId, "CUSTOMER", List.of("ROLE_CUSTOMER"), null);
     }
@@ -53,12 +57,19 @@ final class Stubs {
     }
 
     private static String token(UUID subject, String type, List<String> authorities, UUID businessId) {
+        return token(subject, type, authorities, businessId, Instant.now());
+    }
+
+    private static String token(UUID subject, String type, List<String> authorities, UUID businessId, Instant authTime) {
         try {
             Instant now = Instant.now();
             JWTClaimsSet.Builder c = new JWTClaimsSet.Builder().issuer(ISSUER).audience(List.of("growloop-api"))
                     .subject(subject.toString()).issueTime(Date.from(now)).notBeforeTime(Date.from(now))
                     .expirationTime(Date.from(now.plusSeconds(900))).jwtID(UUID.randomUUID().toString())
-                    .claim("principal_type", type).claim("authorities", authorities).claim("auth_time", now.getEpochSecond());
+                    .claim("principal_type", type).claim("authorities", authorities);
+            if (authTime != null) {
+                c.claim("auth_time", authTime.getEpochSecond());
+            }
             if (businessId != null) {
                 c.claim("business_id", businessId.toString());
             }

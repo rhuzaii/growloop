@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contracts.growloop.example/events/privacy/CustomerErasureCompleted.v1.schema.json",
+  "title": "CustomerErasureCompleted v1 payload",
+  "description": "A participant finished erasing or anonymizing its own data for one erasure request (ADR-012). Topic growloop.privacy.erasure-confirmations.v1 (owned and created by customer-service; every participant produces to it through its own transactional outbox), key = customerId, aggregateType ErasureRequest, aggregateId = erasureRequestId, envelope businessId = null. Consumed by customer-service, which completes the request when every required participant has confirmed. Sending it again is harmless.",
+  "type": "object",
+  "required": ["erasureRequestId", "customerId", "service", "completedAt"],
+  "properties": {
+    "erasureRequestId": { "type": "string", "format": "uuid" },
+    "customerId": { "type": "string", "format": "uuid" },
+    "service": { "type": "string", "enum": ["identity-service", "purchase-service", "loyalty-service", "rewards-service", "engagement-service"], "description": "The confirming participant. Later phases add campaign, notification and analytics services." },
+    "completedAt": { "type": "string", "format": "date-time", "pattern": "Z$" }
+  },
+  "additionalProperties": true
+}

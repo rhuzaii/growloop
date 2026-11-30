@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contracts.growloop.example/events/customer/CustomerMembershipStatusChanged.v1.schema.json",
+  "title": "CustomerMembershipStatusChanged v1 payload",
+  "description": "A customer-business membership changed status (05 §3, ADR-006, ADR-012). Topic growloop.customer.events.v1, key = customerId, producer customer-service (transactional outbox), aggregateType CustomerMembership, aggregateId = membershipId, envelope businessId = payload.businessId. Consumers apply it only when membershipVersion is newer than the stored one. IDs and statuses only: no personal data.",
+  "type": "object",
+  "required": ["membershipId", "customerId", "businessId", "membershipStatus", "membershipVersion", "changedAt"],
+  "properties": {
+    "membershipId": { "type": "string", "format": "uuid" },
+    "customerId": { "type": "string", "format": "uuid", "description": "Identity sub of the customer." },
+    "businessId": { "type": "string", "format": "uuid" },
+    "membershipStatus": { "type": "string", "enum": ["ACTIVE", "SUSPENDED", "LEFT", "ERASED"] },
+    "membershipVersion": { "type": "integer", "minimum": 2, "description": "Strictly greater than the version of the previous event of this membership; CustomerRegistered carries 1." },
+    "changedAt": { "type": "string", "format": "date-time", "pattern": "Z$" }
+  },
+  "additionalProperties": true
+}

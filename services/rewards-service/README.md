@@ -8,6 +8,11 @@ Reward catalogue and eligibility, RewardUnlocked per reward, redemption state ma
 Binding decisions: ADR-007, ADR-008, ADR-009, ADR-013. Contracts: `docs/product/04_API_CONTRACTS.md`, `05_EVENT_CONTRACTS.md`.
 Contracts: `contracts/rewards/openapi.yaml`, `contracts/rewards/README.md` (eligibility, redemption protocol, recovery, decisions R1–R16), `contracts/events/reward/`.
 
+## Phase 8 addition (customer erasure, ADR-012)
+- Consumes `CustomerMembershipStatusChanged`: an `ERASED` link blocks new redemptions; an older version never reactivates it.
+- Consumes `CustomerErasureRequested` in one transaction: the customer in-app notifications are deleted, every `ISSUED` redemption starts its release (`RELEASING`, target `CANCELLED`, reason `CUSTOMER_ERASED`) so the recovery worker releases the Loyalty hold (ADR-008), then Rewards confirms through its outbox.
+- Redemptions, wallet entries and their history are kept with the pseudonymous customer ID. `RESERVING` and `REDEEMING` redemptions finish through the normal recovery worker; they are not cancelled.
+
 ## Phase 8 addition (summary, ADR-011 §8)
 - `GET /api/v1/rewards/summary`: OWNER and MANAGER (FULL), STAFF (LIMITED: redemptions they completed, today only).
 - Counts only `REDEEMED` redemptions (confirmed Loyalty debit) by `redeemed_at` over today, 7 and 30 business calendar days; every other state is ignored.

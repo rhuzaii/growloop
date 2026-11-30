@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contracts.growloop.example/events/customer/CustomerErasureRequested.v1.schema.json",
+  "title": "CustomerErasureRequested v1 payload",
+  "description": "A customer asked to erase their account (ADR-012). Topic growloop.customer.events.v1, key = customerId, producer customer-service (transactional outbox), aggregateType ErasureRequest, aggregateId = erasureRequestId. The envelope businessId is null because the event is customer-wide. Every participant erases or anonymizes its own data and answers with CustomerErasureCompleted. IDs only: no personal data.",
+  "type": "object",
+  "required": ["erasureRequestId", "customerId", "requestedAt"],
+  "properties": {
+    "erasureRequestId": { "type": "string", "format": "uuid" },
+    "customerId": { "type": "string", "format": "uuid", "description": "Identity sub of the customer." },
+    "requestedAt": { "type": "string", "format": "date-time", "pattern": "Z$" }
+  },
+  "additionalProperties": true
+}

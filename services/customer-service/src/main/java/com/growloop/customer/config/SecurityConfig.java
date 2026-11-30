@@ -25,7 +25,8 @@ public class SecurityConfig {
         ProblemDetailsSecurityHandler problems = new ProblemDetailsSecurityHandler();
         http.authorizeHttpRequests(auth -> auth
                         .requestMatchers("/actuator/health", "/actuator/health/**", "/actuator/info").permitAll()
-                        .requestMatchers("/api/v1/customers/register", "/api/v1/customers/me", "/api/v1/customers/me/preferences")
+                        .requestMatchers("/api/v1/customers/register", "/api/v1/customers/me", "/api/v1/customers/me/preferences",
+                                "/api/v1/customers/me/erasure-requests", "/api/v1/customers/me/erasure-requests/*")
                         .hasAuthority("ROLE_CUSTOMER")
                         .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/v1/customers/summary").hasAnyAuthority("ROLE_OWNER", "ROLE_MANAGER")
                         .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/v1/customers", "/api/v1/customers/*")

@@ -30,6 +30,10 @@ Contract: `contracts/purchase/openapi.yaml`; events `contracts/events/purchase/`
 - **Summary (Phase 8, ADR-011 §8):** `GET /api/v1/purchases/summary` — OWNER and MANAGER (FULL), STAFF (LIMITED: own purchases, today only). Windows: today, 7 and 30 business calendar days; COMPLETED count and total, CANCELLED reported separately.
 - **Not here:** no loyalty calculation (Phase 4).
 
+## Phase 8 addition (customer erasure, ADR-012)
+- Consumes `CustomerMembershipStatusChanged`: an `ERASED` link blocks new purchases (`422 CUSTOMER_MEMBERSHIP_NOT_ACTIVE`); an older version never reactivates it.
+- Consumes `CustomerErasureRequested`: Purchase holds no personal data (IDs, amounts and statuses), so it keeps every row and confirms through its outbox on `growloop.privacy.erasure-confirmations.v1`. Nothing is changed or deleted.
+
 ## Phase 1 status
 Foundation only:
 - the Spring Boot application, its own datasource, Flyway, and the infrastructure clients it owns (PostgreSQL, Kafka);
