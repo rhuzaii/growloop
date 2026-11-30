@@ -55,6 +55,10 @@ Contracts: `contracts/loyalty/openapi.yaml`, `contracts/loyalty/README.md` (even
   - **Why V4:** that lock needs the UPDATE privilege V2 revokes, so for the real non-superuser role consuming a hold and deleting a draft program failed with "permission denied".
   - **Tests:** they now run as a non-superuser role like production.
 
+## Phase 8 addition (customer erasure, ADR-012)
+- Consumes `CustomerMembershipStatusChanged`: an `ERASED` link ends the customer access (`409 CUSTOMER_LINK_PENDING` on the customer endpoints); an older version never reactivates it. Business users still see the account and its ledger.
+- Consumes `CustomerErasureRequested`: Loyalty holds no personal data, so the append-only ledger and the balances are not touched (the balance still equals the sum of the ledger) and Loyalty confirms through its outbox.
+
 ## Phase 1 status
 Foundation only:
 - the Spring Boot application, its own datasource, Flyway, and the infrastructure clients it owns (PostgreSQL, Kafka);

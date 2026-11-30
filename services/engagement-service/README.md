@@ -10,6 +10,10 @@ Missions, challenges, visit streaks, badges and achievements (gamification).
 Binding decisions: ADR-015 (G1–G16) and the Phase 6 decisions E1–E12 in `contracts/engagement/README.md`, plus ADR-006 (customer link), ADR-010.
 Contracts: `contracts/engagement/openapi.yaml`, `contracts/events/engagement/`, and Loyalty's `/internal/v1/loyalty/bonuses` (`contracts/loyalty/openapi.yaml`).
 
+## Phase 8 addition (customer erasure, ADR-012, ADR-015)
+- Consumes `CustomerMembershipStatusChanged`: an `ERASED` link ends the customer access to missions and badges; an older version never reactivates it.
+- Consumes `CustomerErasureRequested`: Engagement holds only customer IDs with mission, streak, badge and achievement facts, so it keeps every row and confirms through its outbox on `growloop.privacy.erasure-confirmations.v1`.
+
 ## Phase 6 status
 - **Configuration (owners and managers):**
   - **Settings:** per-café time zone (default `Asia/Kolkata`) and streak rules (enabled, 0–3 missed days allowed, milestones, minimum purchase), changed with `If-Match`. A change queues a re-evaluation of the café.

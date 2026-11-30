@@ -17,7 +17,17 @@ Foundation only:
 
 **No business functionality is implemented yet.**
 
+## Phase 8 addition (customer erasure, ADR-012)
+- **Coordinator.** `POST /api/v1/customers/me/erasure-requests` (customer token, `{confirm: true}`) and `GET .../{id}`.
+  - Needs a recent sign-in: the token `auth_time` must be within `CUSTOMER_REAUTH_WINDOW` (default 10 minutes), otherwise `403 REAUTHENTICATION_REQUIRED`.
+  - One transaction: the request row, the profile anonymized (name becomes "Deleted customer"; mobile number, email and date of birth cleared; preferences deleted; consent history kept), every membership set to `ERASED`, and `CustomerMembershipStatusChanged` plus `CustomerErasureRequested` written to the outbox.
+  - One request per customer: repeating it returns the same request and sends nothing again.
+- **Completion.** `erasure_requests` is `REQUESTED` until identity, purchase, loyalty, rewards and engagement have each confirmed on `growloop.privacy.erasure-confirmations.v1` (group `customer-service-erasure-v1`), then `COMPLETED`. Repeated confirmations change nothing; unknown requests, wrong customers and unknown services go to the DLT.
+- **Stall alert.** An hourly job logs a warning and counts `growloop.customer.erasure.stalled` once for each request still unconfirmed after `CUSTOMER_ERASURE_STALL_AFTER` (default 7 days).
+- This service creates the confirmation topic and its DLT at startup. Retention of ledger, purchase, redemption and audit rows stays indefinite (OI-2 default); there is no purge job.
+
 ## Phase 8 addition (dashboard summary, ADR-011 §8)
+
 - `GET /api/v1/customers/summary`: OWNER and MANAGER only (`403` for STAFF). `totalCustomers` is the number of ACTIVE memberships of the token's business; `newLast7Days` and `newLast30Days` count those that joined in the window (business calendar days, including today).
 - Built only from this service's own `customer_memberships`; no other service is called. Calendar: `CUSTOMER_BUSINESS_TIME_ZONE` (default `Asia/Kolkata`).
 
@@ -44,6 +54,8 @@ Foundation only:
 |---|---|
 | `SERVER_PORT` | HTTP port (default `8083`) |
 | `CUSTOMER_BUSINESS_TIME_ZONE` | Calendar for the summary windows (default `Asia/Kolkata`) |
+| `CUSTOMER_REAUTH_WINDOW` | How recent the sign-in must be to request erasure (default `10m`) |
+| `CUSTOMER_ERASURE_STALL_AFTER` | Age after which an unconfirmed erasure request raises an alert (default `7d`) |
 | `DATABASE_URL` | JDBC URL (default `jdbc:postgresql://localhost:5432/customer_db`) |
 | `DATABASE_USERNAME` | DB user (default `customer_svc`) |
 | `DATABASE_PASSWORD` | DB password, **required, no default** |
