@@ -77,6 +77,15 @@ public final class Dtos {
             String currency, String status, Instant cancelledAt) {
     }
 
+    /** One window of GET /purchases/summary: COMPLETED count and value, and the CANCELLED count (money as a two-decimal string). */
+    public record PurchaseSummaryWindow(long count, String total, long cancelled) {
+    }
+
+    /** {@code view} is FULL or LIMITED; the 7- and 30-day windows are null in the LIMITED (STAFF) view. */
+    public record PurchaseSummary(String view, String timeZone, PurchaseSummaryWindow today, PurchaseSummaryWindow last7Days,
+            PurchaseSummaryWindow last30Days) {
+    }
+
     public record CustomerPurchasePage(UUID businessId, List<CustomerPurchase> items, int page, int size, long totalElements,
             int totalPages) {
     }
