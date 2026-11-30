@@ -48,6 +48,9 @@ growloop:
     terms-version: ${CUSTOMER_TERMS_VERSION:2026-11}
     # ADR-011 §8: the calendar used for the summary windows (same default as Purchase).
     business-time-zone: ${CUSTOMER_BUSINESS_TIME_ZONE:Asia/Kolkata}
+    # ADR-012: how recent the sign-in (auth_time) must be to request erasure, and when an unconfirmed request raises an alert.
+    reauth-window: ${CUSTOMER_REAUTH_WINDOW:10m}
+    erasure-stall-after: ${CUSTOMER_ERASURE_STALL_AFTER:7d}
 
 # Generated API docs are off unless explicitly enabled; the source of truth is contracts/<service>/openapi.yaml.
 springdoc:

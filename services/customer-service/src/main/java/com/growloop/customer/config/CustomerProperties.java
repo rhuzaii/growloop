@@ -1,5 +1,6 @@
 package com.growloop.customer.config;
 
+import java.time.Duration;
 import java.time.ZoneId;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.DefaultValue;
@@ -14,5 +15,7 @@ public record CustomerProperties(
         String serviceClientSecret,
         String businessPublicUri,
         String termsVersion,
-        @DefaultValue("Asia/Kolkata") ZoneId businessTimeZone) {
+        @DefaultValue("Asia/Kolkata") ZoneId businessTimeZone,
+        @DefaultValue("10m") Duration reauthWindow,
+        @DefaultValue("7d") Duration erasureStallAfter) {
 }
