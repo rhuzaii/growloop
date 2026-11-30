@@ -8,6 +8,7 @@ import com.growloop.rewards.api.Dtos.Page;
 import com.growloop.rewards.api.Dtos.RedeemRequest;
 import com.growloop.rewards.api.Dtos.RedeemResponse;
 import com.growloop.rewards.api.Dtos.Redemption;
+import com.growloop.rewards.api.Dtos.RewardsSummary;
 import com.growloop.rewards.api.Dtos.Unlock;
 import com.growloop.rewards.api.Dtos.VerifyRequest;
 import com.growloop.rewards.api.Dtos.VerifyResponse;
@@ -15,6 +16,7 @@ import com.growloop.rewards.service.NotificationService;
 import com.growloop.rewards.service.RecoveryWorker;
 import com.growloop.rewards.service.RedemptionService;
 import com.growloop.rewards.service.RedemptionService.Response;
+import com.growloop.rewards.service.RewardsSummaryService;
 import com.growloop.rewards.service.WalletService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
@@ -44,12 +46,15 @@ class RedemptionController {
     private final WalletService wallet;
     private final NotificationService notifications;
     private final RecoveryWorker recovery;
+    private final RewardsSummaryService summaries;
 
-    RedemptionController(RedemptionService redemptions, WalletService wallet, NotificationService notifications, RecoveryWorker recovery) {
+    RedemptionController(RedemptionService redemptions, WalletService wallet, NotificationService notifications, RecoveryWorker recovery,
+            RewardsSummaryService summaries) {
         this.redemptions = redemptions;
         this.wallet = wallet;
         this.notifications = notifications;
         this.recovery = recovery;
+        this.summaries = summaries;
     }
 
     // ------------------------------------------------------------------ customer
@@ -118,6 +123,11 @@ class RedemptionController {
             @RequestHeader(value = "Idempotency-Key", required = false) @Nullable String key) {
         Response<RedeemResponse> response = redemptions.redeem(GrowLoopPrincipal.require(), redemptionId, request.verificationToken(), key, recovery);
         return respond(response);
+    }
+
+    @GetMapping("/api/v1/rewards/summary")
+    RewardsSummary summary() {
+        return summaries.summary(GrowLoopPrincipal.require());
     }
 
     @GetMapping("/api/v1/rewards/redemptions/{redemptionId}")

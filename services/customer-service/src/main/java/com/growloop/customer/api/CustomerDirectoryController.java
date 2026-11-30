@@ -2,6 +2,8 @@ package com.growloop.customer.api;
 
 import com.growloop.customer.api.DirectoryDtos.BusinessCustomer;
 import com.growloop.customer.api.DirectoryDtos.BusinessCustomerPage;
+import com.growloop.customer.api.DirectoryDtos.CustomerSummary;
+import com.growloop.customer.service.BusinessSummaryService;
 import com.growloop.customer.service.CustomerDirectoryService;
 import com.growloop.customer.service.CustomerDirectoryService.Query;
 import com.growloop.platform.security.GrowLoopPrincipal;
@@ -19,9 +21,11 @@ import org.springframework.web.bind.annotation.RestController;
 class CustomerDirectoryController {
 
     private final CustomerDirectoryService directory;
+    private final BusinessSummaryService summaries;
 
-    CustomerDirectoryController(CustomerDirectoryService directory) {
+    CustomerDirectoryController(CustomerDirectoryService directory, BusinessSummaryService summaries) {
         this.directory = directory;
+        this.summaries = summaries;
     }
 
     @GetMapping("/api/v1/customers")
@@ -34,6 +38,11 @@ class CustomerDirectoryController {
                     "Use at most 100 ids, a q of at most 100 characters, page ≥ 0 and size 1-100.");
         }
         return directory.search(GrowLoopPrincipal.require(), new Query(q, idList, status, page, size, sort));
+    }
+
+    @GetMapping("/api/v1/customers/summary")
+    CustomerSummary summary() {
+        return summaries.summary(GrowLoopPrincipal.require());
     }
 
     @GetMapping("/api/v1/customers/{customerId}")

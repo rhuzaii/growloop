@@ -32,6 +32,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/api/v1/purchases").hasAnyAuthority(BUSINESS_USERS)
                         .requestMatchers(HttpMethod.GET, "/api/v1/purchases").hasAnyAuthority(BUSINESS_USERS)
                         .requestMatchers(HttpMethod.POST, "/api/v1/purchases/*/cancel").hasAnyAuthority("ROLE_OWNER", "ROLE_MANAGER")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/purchases/summary").hasAnyAuthority(BUSINESS_USERS)
                         .requestMatchers(HttpMethod.GET, "/api/v1/purchases/*").hasAnyAuthority("ROLE_OWNER", "ROLE_MANAGER", "ROLE_STAFF", "ROLE_CUSTOMER")
                         .anyRequest().denyAll())
                 .oauth2ResourceServer(rs -> rs

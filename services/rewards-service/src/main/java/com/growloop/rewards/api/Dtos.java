@@ -151,6 +151,15 @@ public final class Dtos {
             Instant createdAt, @Nullable Instant readAt) {
     }
 
+    /** One window of GET /rewards/summary: redemptions in status REDEEMED. */
+    public record RewardsSummaryWindow(long redeemed) {
+    }
+
+    /** {@code view} is FULL or LIMITED; the 7- and 30-day windows are null in the LIMITED (STAFF) view. */
+    public record RewardsSummary(String view, String timeZone, RewardsSummaryWindow today, @Nullable RewardsSummaryWindow last7Days,
+            @Nullable RewardsSummaryWindow last30Days) {
+    }
+
     public record NotificationPage(List<Notification> items, int page, int size, long totalElements, int totalPages, long unreadCount) {
     }
 }

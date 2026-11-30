@@ -53,6 +53,8 @@ growloop:
     identity-token-uri: ${IDENTITY_TOKEN_URI:http://localhost:8081/internal/v1/oauth/token}
     service-client-id: ${SERVICE_CLIENT_ID:rewards-service}
     service-client-secret: ${SERVICE_CLIENT_SECRET:}
+    # ADR-011 §8: the calendar used for the summary windows (same default as Purchase).
+    business-time-zone: ${REWARDS_BUSINESS_TIME_ZONE:Asia/Kolkata}
   # Recovery worker and expiry job (ADR-008).
   recovery:
     delay: ${REWARDS_RECOVERY_DELAY:2s}

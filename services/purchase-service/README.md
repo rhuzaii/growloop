@@ -27,7 +27,8 @@ Contract: `contracts/purchase/openapi.yaml`; events `contracts/events/purchase/`
   - The topic and its DLT are created by this service.
   - Payloads carry IDs, amounts and statuses only.
 - **Audit:** append-only `audit_log` (`PURCHASE_CREATED`, `PURCHASE_CANCELLED`).
-- **Not here:** no loyalty calculation (Phase 4). `GET /purchases/summary` arrives in Phase 6 (D7).
+- **Summary (Phase 8, ADR-011 §8):** `GET /api/v1/purchases/summary` — OWNER and MANAGER (FULL), STAFF (LIMITED: own purchases, today only). Windows: today, 7 and 30 business calendar days; COMPLETED count and total, CANCELLED reported separately.
+- **Not here:** no loyalty calculation (Phase 4).
 
 ## Phase 1 status
 Foundation only:
@@ -60,7 +61,7 @@ Phase 3 replaced the deny-all API with the purchase endpoints above.
 | `JWT_ISSUER` | Expected token issuer, **required** (Phase 3) |
 | `IDENTITY_JWKS_URI` | Identity public keys (default `http://localhost:8081/.well-known/jwks.json`) |
 | `PURCHASE_MAX_AMOUNT` | Largest accepted purchase in INR (default `1000000.00`) |
-| `PURCHASE_BUSINESS_TIME_ZONE` | Calendar for STAFF "today" (default `Asia/Kolkata`) |
+| `PURCHASE_BUSINESS_TIME_ZONE` | Calendar for STAFF "today" and the summary windows (default `Asia/Kolkata`) |
 
 ## Run and test
 ```bash

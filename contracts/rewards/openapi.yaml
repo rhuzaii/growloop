@@ -24,6 +24,7 @@ info:
     | Wallet (unlocked rewards), own redemptions, request / cancel / re-issue code, notifications | no | no | no | yes |
     | Verify a code (step 1), redeem (step 2), redemption status | yes | yes | yes | no |
     | Business redemption history and detail with lifecycle history | yes | yes | no | no |
+    | Redemption summary (`GET /rewards/summary`) | full | full | own redemptions, today only | no |
 
     **Authority.** Eligibility hints come from a non-authoritative balance projection (ADR-007). A redemption is approved
     only by Loyalty's authoritative hold (`availableBalance ≥ requiredBalance`, ADR-008). A redemption is REDEEMED only
@@ -605,6 +606,38 @@ paths:
         '401': { $ref: '../shared/common.openapi.yaml#/components/responses/Unauthorized' }
         '403': { $ref: '../shared/common.openapi.yaml#/components/responses/Forbidden' }
 
+  /api/v1/rewards/summary:
+    get:
+      tags: [verification]
+      operationId: getRewardsSummary
+      summary: Redemption counts for the basic dashboard (OWNER, MANAGER full; STAFF limited to own today)
+      description: |
+        ADR-011 §8. Windows are business calendar days in the café time zone (`REWARDS_BUSINESS_TIME_ZONE`, default
+        `Asia/Kolkata`, the same calendar as Purchase) and always include today: `today`, the last 7 days and the last 30
+        days, so `today` is within `last7Days`, which is within `last30Days`.
+
+        `redeemed` counts redemptions in status `REDEEMED` by their `redeemedAt`, so only confirmed redemptions
+        (the permanent Loyalty debit exists, ADR-008) are counted. Requested, issued, redeeming, released, expired,
+        cancelled, failed and needs-review redemptions are never counted.
+
+        OWNER and MANAGER get `view: FULL`. STAFF get `view: LIMITED`: only the redemptions that staff member completed,
+        only `today`; `last7Days` and `last30Days` are `null`. The business is the token's `business_id`; there are no
+        query parameters.
+      security: [ { bearerAuth: [] } ]
+      responses:
+        '200':
+          description: Redemption counts for the active business.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RewardsSummary' }
+              examples:
+                owner:
+                  value: { view: FULL, timeZone: Asia/Kolkata, today: { redeemed: 3 }, last7Days: { redeemed: 21 }, last30Days: { redeemed: 64 } }
+                staff:
+                  value: { view: LIMITED, timeZone: Asia/Kolkata, today: { redeemed: 1 }, last7Days: null, last30Days: null }
+        '401': { $ref: '../shared/common.openapi.yaml#/components/responses/Unauthorized' }
+        '403': { $ref: '../shared/common.openapi.yaml#/components/responses/Forbidden' }
+
 components:
   securitySchemes:
     bearerAuth:
@@ -648,6 +681,24 @@ components:
         Retry-After: { $ref: '../shared/common.openapi.yaml#/components/headers/RetryAfter' }
       content: { application/problem+json: { schema: { $ref: '../shared/common.openapi.yaml#/components/schemas/ProblemDetails' } } }
   schemas:
+    RewardsSummaryWindow:
+      type: object
+      required: [redeemed]
+      properties:
+        redeemed: { type: integer, minimum: 0, description: Redemptions in status REDEEMED whose redeemedAt is in the window. }
+    RewardsSummary:
+      type: object
+      required: [view, timeZone, today, last7Days, last30Days]
+      properties:
+        view: { type: string, enum: [FULL, LIMITED] }
+        timeZone: { type: string, description: 'IANA zone that defines the calendar days, for example Asia/Kolkata.' }
+        today: { $ref: '#/components/schemas/RewardsSummaryWindow' }
+        last7Days:
+          description: null for the LIMITED view.
+          oneOf: [ { type: 'null' }, { $ref: '#/components/schemas/RewardsSummaryWindow' } ]
+        last30Days:
+          description: null for the LIMITED view.
+          oneOf: [ { type: 'null' }, { $ref: '#/components/schemas/RewardsSummaryWindow' } ]
     LoyaltyType:
       type: string
       enum: [STAMPS, POINTS]

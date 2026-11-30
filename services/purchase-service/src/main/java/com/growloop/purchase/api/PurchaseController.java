@@ -7,9 +7,11 @@ import com.growloop.purchase.api.Dtos.CreatePurchaseRequest;
 import com.growloop.purchase.api.Dtos.CustomerPurchasePage;
 import com.growloop.purchase.api.Dtos.Purchase;
 import com.growloop.purchase.api.Dtos.PurchasePage;
+import com.growloop.purchase.api.Dtos.PurchaseSummary;
 import com.growloop.purchase.service.IdempotencyService.Outcome;
 import com.growloop.purchase.service.PurchaseService;
 import com.growloop.purchase.service.PurchaseService.ListQuery;
+import com.growloop.purchase.service.PurchaseSummaryService;
 import com.growloop.purchase.service.PurchaseStatus;
 import jakarta.validation.Valid;
 import java.net.URI;
@@ -33,9 +35,11 @@ class PurchaseController {
     private static final Set<String> SORTS = Set.of("purchasedAt,desc", "purchasedAt,asc", "amount,desc", "amount,asc");
 
     private final PurchaseService purchases;
+    private final PurchaseSummaryService summaries;
 
-    PurchaseController(PurchaseService purchases) {
+    PurchaseController(PurchaseService purchases, PurchaseSummaryService summaries) {
         this.purchases = purchases;
+        this.summaries = summaries;
     }
 
     @PostMapping("/api/v1/purchases")
@@ -54,6 +58,11 @@ class PurchaseController {
             throw invalid("'from' must be before 'to'.");
         }
         return purchases.list(GrowLoopPrincipal.require(), new ListQuery(customerId, status, from, to, page(page), size(size), sort(sort)));
+    }
+
+    @GetMapping("/api/v1/purchases/summary")
+    PurchaseSummary summary() {
+        return summaries.summary(GrowLoopPrincipal.require());
     }
 
     @GetMapping("/api/v1/purchases/{purchaseId}")

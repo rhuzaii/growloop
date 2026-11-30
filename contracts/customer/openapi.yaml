@@ -16,7 +16,10 @@ info:
     visible. OWNER/MANAGER get the full view; STAFF get the limited view (name, mobile number masked to the last four
     digits, registration date) and must search (ADR-011 §3). The summary fields (`totalPurchases`, `lastPurchaseAt`,
     `loyaltyType`, `loyaltyBalance`) come from the customer summary projection built in Phase 4 (ADR-011 §4) and are
-    `null` until then.
+    `null` until the projection has received the customer's first purchase or loyalty event.
+
+    **Dashboard counts (Phase 8, ADR-011 §8).** `GET /customers/summary` (OWNER, MANAGER) returns total and new customer
+    counts from Customer Service's own memberships.
 servers:
   - url: http://localhost:8080
     description: Local Gateway
@@ -235,6 +238,32 @@ paths:
           description: ACCESS_DENIED (customer or service token, or a staff token without an active business).
           content: { application/problem+json: { schema: { $ref: '../shared/common.openapi.yaml#/components/schemas/ProblemDetails' } } }
 
+  /api/v1/customers/summary:
+    get:
+      tags: [business-customers]
+      operationId: getCustomerSummary
+      summary: Customer counts for the basic dashboard (OWNER, MANAGER)
+      description: |
+        ADR-011 §8. Built only from Customer Service's own memberships of the token's business; no other service is
+        called. `totalCustomers` is the number of memberships with status `ACTIVE`. `newLast7Days` and `newLast30Days`
+        count those whose `joinedAt` falls in the window: business calendar days in the café time zone
+        (`CUSTOMER_BUSINESS_TIME_ZONE`, default `Asia/Kolkata`, the same calendar as Purchase) that include today, so
+        `newLast7Days` is within `newLast30Days`.
+
+        STAFF are refused (`403 ACCESS_DENIED`). The business is the token's `business_id`; there are no query parameters.
+      security:
+        - staffBearerAuth: []
+      responses:
+        '200':
+          description: Counts for the active business.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CustomerSummary' }
+              examples:
+                default: { value: { timeZone: Asia/Kolkata, totalCustomers: 128, newLast7Days: 9, newLast30Days: 41 } }
+        '401': { $ref: '../shared/common.openapi.yaml#/components/responses/Unauthorized' }
+        '403': { $ref: '../shared/common.openapi.yaml#/components/responses/Forbidden' }
+
   /api/v1/customers/{customerId}:
     get:
       tags: [business-customers]
@@ -274,6 +303,14 @@ components:
       bearerFormat: JWT
       description: Staff access token with an active business (`business_id`, `role` OWNER, MANAGER or STAFF).
   schemas:
+    CustomerSummary:
+      type: object
+      required: [timeZone, totalCustomers, newLast7Days, newLast30Days]
+      properties:
+        timeZone: { type: string, description: 'IANA zone that defines the calendar days, for example Asia/Kolkata.' }
+        totalCustomers: { type: integer, minimum: 0, description: Memberships of the business with status ACTIVE. }
+        newLast7Days: { type: integer, minimum: 0, description: 'ACTIVE memberships that joined in the last 7 calendar days, including today.' }
+        newLast30Days: { type: integer, minimum: 0, description: 'ACTIVE memberships that joined in the last 30 calendar days, including today.' }
     MembershipStatus:
       type: string
       enum: [ACTIVE, SUSPENDED, LEFT, ERASED]
