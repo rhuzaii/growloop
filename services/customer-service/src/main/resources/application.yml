@@ -46,6 +46,8 @@ growloop:
     business-public-uri: ${BUSINESS_PUBLIC_URI:http://localhost:8082}
     # Version of the customer terms currently shown in the Customer Portal.
     terms-version: ${CUSTOMER_TERMS_VERSION:2026-11}
+    # ADR-011 §8: the calendar used for the summary windows (same default as Purchase).
+    business-time-zone: ${CUSTOMER_BUSINESS_TIME_ZONE:Asia/Kolkata}
 
 # Generated API docs are off unless explicitly enabled; the source of truth is contracts/<service>/openapi.yaml.
 springdoc:

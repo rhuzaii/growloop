@@ -15,6 +15,10 @@ public final class DirectoryDtos {
     private DirectoryDtos() {
     }
 
+    /** GET /customers/summary: ACTIVE memberships of the business and how many joined in the last 7 and 30 calendar days. */
+    public record CustomerSummary(String timeZone, long totalCustomers, long newLast7Days, long newLast30Days) {
+    }
+
     public sealed interface BusinessCustomer permits Full, Limited {
         UUID customerId();
     }
