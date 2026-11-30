@@ -92,7 +92,7 @@ They cover: re-authentication `403` (11 minutes, a day, no `auth_time`) with not
 ## Known limitations / follow-up
 - End-to-end completion needs Person A's Identity participant. Until then a request stays `REQUESTED` (the stall alert covers it).
 - The Customer Portal re-authentication and erasure page is a separate package.
-- Rewards: a Loyalty event that arrives after the erasure could still create an unlock and a notification for the erased customer. The `ERASED` link blocks new redemptions, but not unlock creation. The purchase flow is already blocked, so this needs an in-flight loyalty event.
+- Rewards: a Loyalty event that arrives after the erasure is processed and acknowledged, and the balance projection stays in sequence, but it unlocks nothing and no notification is created for an `ERASED` customer (guard added after the first merge; tests `ErasureParticipantIT`).
 - Rewards cancels only `ISSUED` redemptions. `RESERVING` and `REDEEMING` finish through the recovery worker.
 - Identity, Business and every other service holding no personal data are unaffected. Campaign, Notification and Analytics join in Phase 7.
 
