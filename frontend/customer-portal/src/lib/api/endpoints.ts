@@ -7,7 +7,7 @@ import type {
   UnlockPage, UnlockStatus,
 } from './types';
 import type {
-  CustomerProfile, CustomerPurchasePage, MyLedgerPage, MyLoyalty, PublicProgram, CustomerRegistration, OtpRequestResponse, Preferences, PublicBusiness, RegisterCustomerRequest, TokenResponse,
+  CustomerProfile, CustomerPurchasePage, ErasureRequest, MyLedgerPage, MyLoyalty, PublicProgram, CustomerRegistration, OtpRequestResponse, Preferences, PublicBusiness, RegisterCustomerRequest, TokenResponse,
 } from './types';
 
 /** One function per contract operation used by this portal. The mobile number is never sent to Customer Service. */
@@ -24,6 +24,11 @@ export const api = {
   preferences: () => request<Preferences>('/api/v1/customers/me/preferences'),
   updatePreferences: (marketingConsent: boolean) =>
     request<Preferences>('/api/v1/customers/me/preferences', { method: 'PUT', body: { marketingConsent } }),
+  /** Account deletion (ADR-012): needs a recent sign-in (403 REAUTHENTICATION_REQUIRED is handled by the API client). */
+  requestErasure: () =>
+    request<ErasureRequest>('/api/v1/customers/me/erasure-requests', { method: 'POST', body: { confirm: true } }),
+  erasureRequest: (erasureRequestId: string) =>
+    request<ErasureRequest>(`/api/v1/customers/me/erasure-requests/${encodeURIComponent(erasureRequestId)}`),
   /** The caller's own purchases at one café (contracts/purchase). businessId is a selection the server re-checks. */
   myPurchases: (businessId: string, page = 0) =>
     request<CustomerPurchasePage>(`/api/v1/customers/me/purchases?businessId=${encodeURIComponent(businessId)}&page=${page}&size=20`),

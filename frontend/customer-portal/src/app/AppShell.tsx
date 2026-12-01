@@ -1,4 +1,5 @@
 import { Outlet } from 'react-router';
+import { ReauthHost } from '../components/ReauthHost';
 
 /** Technical application shell. Product navigation and screens arrive with their phases. */
 export function AppShell() {
@@ -9,6 +10,7 @@ export function AppShell() {
       </header>
       <main className="flex-1">
         <Outlet />
+        <ReauthHost />
       </main>
     </div>
   );
